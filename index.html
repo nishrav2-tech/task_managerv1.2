@@ -176,9 +176,24 @@ input,select,textarea{font:inherit;color:inherit}
 .mk-crit{display:flex;gap:14px;flex-wrap:wrap;align-items:center;font-size:12.5px;color:var(--ink-2)}
 .mk-crit label{display:inline-flex;align-items:center;gap:6px}
 .mk-crit .form-input{width:76px;padding:4px 8px;font-size:12.5px}
-.mk-crit-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:6px 18px;width:100%}
-.mk-crit-row{display:flex;align-items:center;gap:6px}
-.mk-crit-name{min-width:132px;color:var(--ink-2)}
+.mk-ctl-top{align-items:flex-start}
+.mk-ctl-top .mk-ctl-label{padding-top:26px}
+.mk-crit-grid{display:grid;grid-template-columns:170px 116px 18px 116px;gap:6px 8px;align-items:center}
+.mk-crit-h{font-size:11px;font-weight:600;color:var(--ink-3);text-transform:uppercase;letter-spacing:.06em;padding-left:2px}
+.mk-crit-name{color:var(--ink-2);font-size:13px}
+.mk-crit-to{text-align:center;color:var(--ink-3)}
+.mk-in{position:relative;display:block}
+.mk-crit .mk-in .form-input{width:100%;box-sizing:border-box;padding:5px 10px;font-size:13px}
+.mk-in.pre .form-input{padding-left:20px}
+.mk-in.post .form-input{padding-right:40px}
+.mk-in>span{position:absolute;top:50%;transform:translateY(-50%);font-size:12px;color:var(--ink-3);pointer-events:none}
+.mk-in.pre>span{left:9px}
+.mk-in.post>span{right:10px}
+.mk-in input::-webkit-outer-spin-button,.mk-in input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+.mk-in input[type=number]{-moz-appearance:textfield}
+.mk-crit-actions{grid-column:2 / span 3;display:flex;align-items:center;gap:8px;margin-top:6px;white-space:nowrap}
+.mk-crit-actions .btn{white-space:nowrap;flex:none}
+@media (max-width:700px){.mk-crit-grid{grid-template-columns:1fr 1fr 12px 1fr}.mk-crit-actions{grid-column:1 / -1}.mk-ctl-top .mk-ctl-label{padding-top:0}}
 .mk-warn{margin:0;font-size:12px;color:var(--warn-ink);background:var(--warn-soft);padding:6px 10px;border-radius:var(--r-sm)}
 .mk-cname{all:unset;cursor:pointer;font-weight:600;color:var(--ink)}
 .mk-cname:hover{text-decoration:underline;text-underline-offset:3px}
@@ -236,6 +251,11 @@ tr.mk-open td{border-bottom-color:transparent}
 .mk-spark-none{font-size:11px;color:var(--ink-3)}
 
 .mk-search-wrap{display:flex;gap:8px;align-items:center;flex:1;min-width:0;max-width:560px}
+.mk-find-row{display:flex;align-items:center;gap:6px;padding:5px 12px;font-size:13px}
+.mk-find-row .ti-check{color:var(--accent,#2e7d32)}
+.mk-find-row.miss{color:var(--danger,#b42318)}
+.mk-find-row .debt-muted{margin-left:auto;font-size:11.5px}
+.mk-pickbar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;margin-bottom:12px;font-size:13.5px}
 .mk-search-wrap .form-select.mk-search-st{width:auto;flex:0 0 auto;max-width:170px}
 .mk-find{position:relative;flex:1;min-width:0}
 .mk-find>i{position:absolute;left:11px;top:50%;transform:translateY(-50%);color:var(--ink-3);font-size:15px;pointer-events:none}
@@ -4009,7 +4029,14 @@ function mkUi(){
       acres: Array.isArray(acres) ? acres.map(([lo, hi]) => [lo, hi == null ? Infinity : hi]) : [],
       crit: get('mkCrit', {}),
       filter: {}, sort: {}, customLo: '5', customHi: '20',
+      // Search state lives here, not just in the input boxes, so a background
+      // repaint (e.g. a refresh finishing a county) can't wipe it (2026-11-28).
+      searchSt: get('mkSt', ''),   // show only this state ('' = all)
+      findQ: '', findOpen: false, findI: 0,
+      pick: [],                    // counties pulled up by a comma search
+      q: {},                       // per-state "Find a county" text
     };
+    if(state.mk.searchSt && !MK_STATE_BY[state.mk.searchSt]) state.mk.searchSt = '';
     if(!Array.isArray(state.mk.open)) state.mk.open = [];
   }
   return state.mk;
@@ -4170,17 +4197,18 @@ function renderMarkets(){
     return head + `<div class="card debt-empty"><i class="ti ti-loader-2 spin"></i><p>Loading markets…</p></div>`;
   }
   const busy = Object.values(MK.refresh).some(r => r.running);
+  const footNote = MK_FOOTNOTE;
   const stOpts = [...tracked, ...others].map(fp => `<option value="${fp}" ${ui.searchSt===fp?'selected':''}>${escape(MK_STATE_BY[fp].name)}</option>`).join('');
   const addBar = `<div class="mk-addbar">
       <div class="mk-search-wrap">
-        <select class="form-select mk-search-st" id="mk-find-st" aria-label="State" onchange="mkUi().searchSt=this.value; mkFind()">
+        <select class="form-select mk-search-st" id="mk-find-st" aria-label="Show one state" onchange="setMkOnlySt(this.value)">
           <option value="">All states</option>${stOpts}
         </select>
         <div class="mk-find">
           <i class="ti ti-search"></i>
-          <input class="form-input" id="mk-find" type="search" autocomplete="off" placeholder="Find a county, e.g. Bedford"
-            oninput="mkFind()" onkeydown="mkFindKey(event)" onfocus="mkFind()" aria-label="Find a county">
-          <div class="mk-find-results" id="mk-find-results" hidden></div>
+          <input class="form-input" id="mk-find" type="search" autocomplete="off" placeholder="County or state; commas for several"
+            value="${escape(ui.findQ || '')}" oninput="mkFind()" onkeydown="mkFindKey(event)" onfocus="mkFind()" aria-label="Find a county or state">
+          <div class="mk-find-results" id="mk-find-results" ${ui.findOpen && ui.findQ.trim() ? '' : 'hidden'}>${ui.findOpen && ui.findQ.trim() ? mkFindResultsHtml() : ''}</div>
         </div>
       </div>
       ${(() => { const u = MK.undo && MK.undo[MK.undo.length - 1];
@@ -4190,6 +4218,18 @@ function renderMarkets(){
         <i class="ti ti-refresh"></i> Refresh all marketing counties</button>
     </div>`;
   const err = MK.error ? `<div class="card" style="margin-bottom:12px;color:var(--danger)"><i class="ti ti-alert-triangle"></i> ${escape(MK.error)}</div>` : '';
+  const only = ui.searchSt && MK_STATE_BY[ui.searchSt] ? ui.searchSt : null;
+  const pickFps = ui.pick.length ? [...new Set(ui.pick.map(f => f.slice(0, 2)))] : null;
+  if(pickFps || only){
+    const fps = pickFps || [only];
+    fps.forEach(fp => { if(!ui.open.includes(fp)) ui.open.push(fp); });
+    const bar = pickFps
+      ? `<div class="card mk-pickbar"><span><i class="ti ti-list-search"></i> Showing ${ui.pick.length} searched count${ui.pick.length === 1 ? 'y' : 'ies'}: ${ui.pick.map(f => escape(mkCountyName(f))).join(' · ')}</span>
+          <button class="btn btn-sm" onclick="clearMkPick()"><i class="ti ti-x"></i> Show all counties</button></div>`
+      : `<div class="card mk-pickbar"><span><i class="ti ti-map-2"></i> Showing only ${escape(MK_STATE_BY[only].name)}</span>
+          <button class="btn btn-sm" onclick="setMkOnlySt('')"><i class="ti ti-x"></i> Show all states</button></div>`;
+    return head + addBar + renderMkControls() + err + bar + fps.map(fp => renderMkState(fp, tracked.includes(fp))).join('') + footNote;
+  }
   const trackedHtml = tracked.length
     ? tracked.map(fp => renderMkState(fp, true)).join('')
     : `<div class="card debt-empty"><i class="ti ti-map-2"></i><h3>No states yet</h3><p>Open a state under All other states and choose Model this state. Modeled states show here first.</p></div>`;
@@ -4197,23 +4237,36 @@ function renderMarkets(){
       <summary>All other states <span class="debt-muted">(${others.length})</span></summary>
       <div>${others.map(fp => renderMkState(fp, false)).join('')}</div>
     </details>`;
-  return head + addBar + renderMkControls() + err + `<div class="mk-section-label">Modeling in</div>` + trackedHtml + otherHtml + `
+  return head + addBar + renderMkControls() + err + `<div class="mk-section-label">Modeling in</div>` + trackedHtml + otherHtml + footNote;
+}
+const MK_FOOTNOTE = `
     <p class="debt-source"><i class="ti ti-info-circle"></i> Landportal MLS listings with property type Land. Absorption is sales in the chosen window as a share of today’s listings:
       sold ÷ for sale. Acreage uses each parcel’s lot size; a listing with no lot size on record counts in the all-acreage totals only.
       $/ac, 5–10 ac is the median sold price per acre of 5 to 10 acre land over the last 12 months (faded when under 3 sales). Median days on mkt is the median age of today’s land listings: half have been listed for fewer days, half for more. It is a median, not an average, so a few very old listings don’t skew it.</p>`;
-}
 
 /* ---- County search ----------------------------------------------------------
    Type a county (optionally pick a state first) and jump straight to it: its
    state opens, the county row opens with its chart and calculator, and the
    page scrolls there. Results are drawn into the dropdown directly, not via a
    repaint, so typing never loses focus. */
-function mkFindMatches(q){
+// "Bedford", "Bedford County", "Bedford VA" (state code narrows it).
+function mkTermParse(term){
+  let t = term.trim().toLowerCase().replace(/\s+county$/, '');
+  let st = null;
+  const m = t.match(/^(.*?)[\s,]+([a-z]{2})$/);
+  if(m){
+    const s = MK_GEO.states.find(x => x[1].toLowerCase() === m[2]);
+    if(s){ st = s[0]; t = m[1].replace(/\s+county$/, '').trim(); }
+  }
+  return {t, st};
+}
+const mkParseTerms = q => String(q || '').split(',').map(x => x.trim()).filter(Boolean);
+function mkFindMatches(q, stFp){
   const ui = mkUi();
   q = q.trim().toLowerCase().replace(/ county$/, '');
   if(!q) return [];
   const tracked = (MK.states || []).map(s => s.state_fp);
-  const fps = ui.searchSt ? [ui.searchSt] : MK_GEO.states.map(s => s[0]);
+  const fps = stFp ? [stFp] : ui.searchSt ? [ui.searchSt] : MK_GEO.states.map(s => s[0]);
   const out = [];
   fps.forEach(fp => mkCounties(fp).forEach(c => {
     const n = c.name.toLowerCase();
@@ -4223,39 +4276,103 @@ function mkFindMatches(q){
   out.sort((a, b) => a.score - b.score || (b.tracked - a.tracked) || a.name.localeCompare(b.name));
   return out.slice(0, 10);
 }
-function mkFind(){
-  const el = document.getElementById('mk-find'), box = document.getElementById('mk-find-results');
-  if(!el || !box) return;
-  const ms = mkFindMatches(el.value);
-  if(!el.value.trim()){ box.hidden = true; box.innerHTML = ''; return; }
-  box.innerHTML = ms.length ? ms.map((c, i) => {
+const mkTermMatches = term => { const p = mkTermParse(term); return mkFindMatches(p.t, p.st); };
+// A state typed by name ("virg", "Virginia") or exact code ("VA").
+function mkStateMatch(q){
+  q = q.trim().toLowerCase();
+  if(q.length < 2) return null;
+  const s = MK_GEO.states.find(x => x[1].toLowerCase() === q) || (q.length >= 3 && MK_GEO.states.find(x => x[2].toLowerCase().startsWith(q)));
+  return s ? s[0] : null;
+}
+// Dropdown contents, built from state so a repaint redraws the same thing.
+function mkFindResultsHtml(){
+  const ui = mkUi(), terms = mkParseTerms(ui.findQ);
+  if(!terms.length) return '';
+  const item = (i, onclick, inner) => `<button type="button" class="mk-find-item ${i === ui.findI ? 'on' : ''}" onmousedown="event.preventDefault()" onclick="${onclick}">${inner}</button>`;
+  if(terms.length > 1){
+    const rows = terms.map(t => ({t, m: mkTermMatches(t)[0] || null}));
+    const n = rows.filter(r => r.m).length;
+    return item(0, 'goMkCounties()', `<span><b>Pull up ${n} of ${terms.length} counties</b></span><small class="debt-muted">Enter</small>`) +
+      rows.map(r => r.m
+        ? `<div class="mk-find-row"><i class="ti ti-check"></i> ${escape(r.m.name)} <small>${MK_STATE_BY[r.m.fp].abbr}</small><span class="debt-muted">for “${escape(r.t)}”</span></div>`
+        : `<div class="mk-find-row miss"><i class="ti ti-x"></i> No county matches “${escape(r.t)}”</div>`).join('');
+  }
+  const out = [];
+  const st = mkStateMatch(terms[0]);
+  if(st) out.push(item(out.length, `setMkOnlySt('${st}')`, `<span><i class="ti ti-map-2"></i> <b>Show only ${escape(MK_STATE_BY[st].name)}</b></span><small class="debt-muted">state</small>`));
+  mkTermMatches(terms[0]).forEach(c => {
     const r = MK.counties[c.fips];
     const tag = r && r.flip === 'yes' ? '<span class="mk-pill yes">flip</span>' : r && r.flip === 'no' ? '<span class="mk-pill">no</span>' : '';
-    return `<button type="button" class="mk-find-item ${i===0?'on':''}" onmousedown="event.preventDefault()" onclick="goMkCounty('${c.fips}')">
-      <span><b>${escape(c.name)}</b> <small>${MK_STATE_BY[c.fp].abbr}</small></span>${tag}</button>`;
-  }).join('') : `<div class="mk-find-empty">No county matches.</div>`;
-  box.hidden = false;
+    out.push(item(out.length, `goMkCounty('${c.fips}')`, `<span><b>${escape(c.name)}</b> <small>${MK_STATE_BY[c.fp].abbr}</small></span>${tag}`));
+  });
+  return out.length ? out.join('') : `<div class="mk-find-empty">No county or state matches.</div>`;
+}
+function mkFind(){
+  const ui = mkUi();
+  const el = document.getElementById('mk-find'), box = document.getElementById('mk-find-results');
+  if(!el || !box) return;
+  if(ui.findQ !== el.value){ ui.findQ = el.value; ui.findI = 0; }
+  ui.findOpen = !!ui.findQ.trim();
+  box.innerHTML = ui.findOpen ? mkFindResultsHtml() : '';
+  box.hidden = !ui.findOpen;
 }
 function mkFindKey(e){
+  const ui = mkUi();
   const box = document.getElementById('mk-find-results');
   if(!box) return;
   const items = [...box.querySelectorAll('.mk-find-item')];
-  let i = items.findIndex(x => x.classList.contains('on'));
   if(e.key === 'ArrowDown' || e.key === 'ArrowUp'){
     e.preventDefault();
     if(!items.length) return;
-    items[i]?.classList.remove('on');
-    i = (i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
-    items[i].classList.add('on'); items[i].scrollIntoView({block:'nearest'});
+    ui.findI = (ui.findI + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+    items.forEach((x, i) => x.classList.toggle('on', i === ui.findI));
+    items[ui.findI].scrollIntoView({block:'nearest'});
   }else if(e.key === 'Enter'){
     e.preventDefault();
-    if(items[i >= 0 ? i : 0]) items[i >= 0 ? i : 0].click();
-  }else if(e.key === 'Escape'){ box.hidden = true; }
+    const it = items[Math.min(ui.findI, items.length - 1)];
+    if(it) it.click();
+  }else if(e.key === 'Escape'){ ui.findOpen = false; box.hidden = true; }
 }
 document.addEventListener('click', e => {
   if(e.target.closest && e.target.closest('.mk-find')) return;
+  if(state.mk) state.mk.findOpen = false;
   const box = document.getElementById('mk-find-results'); if(box) box.hidden = true;
 });
+function mkClearFind(){
+  const ui = mkUi();
+  ui.findQ = ''; ui.findOpen = false; ui.findI = 0;
+  const el = document.getElementById('mk-find'); if(el) el.value = '';
+  const box = document.getElementById('mk-find-results'); if(box){ box.hidden = true; box.innerHTML = ''; }
+}
+// Show only one state ('' = every state). Remembered on this device.
+function setMkOnlySt(fp){
+  const ui = mkUi();
+  ui.searchSt = fp && MK_STATE_BY[fp] ? fp : '';
+  mkSave('mkSt', ui.searchSt);
+  ui.pick = [];
+  if(ui.searchSt && !ui.open.includes(ui.searchSt)){ ui.open.push(ui.searchSt); mkSave('mkOpen', ui.open); }
+  mkClearFind();
+  app.render();
+  window.scrollTo({top: 0, behavior: 'smooth'});
+}
+// Comma search: pull up every matched county together.
+function goMkCounties(){
+  const ui = mkUi();
+  const list = [...new Set(mkParseTerms(ui.findQ).map(t => mkTermMatches(t)[0]).filter(Boolean).map(c => c.fips))];
+  if(!list.length) return;
+  if(list.length === 1) return goMkCounty(list[0]);
+  ui.pick = list;
+  list.forEach(f => { const fp = f.slice(0, 2); if(!ui.open.includes(fp)) ui.open.push(fp); });
+  mkSave('mkOpen', ui.open);
+  mkClearFind();
+  app.render();
+  requestAnimationFrame(() => {
+    const row = document.querySelector(`tr[data-fips="${list[0]}"]`);
+    if(row) row.scrollIntoView({behavior:'smooth', block:'center'});
+    list.forEach(f => { const r = document.querySelector(`tr[data-fips="${f}"]`); if(r){ r.classList.add('mk-flash'); setTimeout(() => r.classList.remove('mk-flash'), 1600); } });
+  });
+}
+function clearMkPick(){ mkUi().pick = []; app.render(); }
 function goMkCounty(fips){
   const ui = mkUi();
   const fp = fips.slice(0, 2);
@@ -4264,8 +4381,7 @@ function goMkCounty(fips){
   ui.exp = ui.exp || [];
   if(!ui.exp.includes(fips)) ui.exp.push(fips);
   loadMkPpaFull(fips);
-  const el = document.getElementById('mk-find'); if(el) el.value = '';
-  const box = document.getElementById('mk-find-results'); if(box){ box.hidden = true; box.innerHTML = ''; }
+  mkClearFind();
   app.render();
   requestAnimationFrame(() => {
     const row = document.querySelector(`tr[data-fips="${fips}"]`);
@@ -4292,16 +4408,21 @@ function renderMkControls(){
       ${renderMkAcreDropdown()}
     </div>
     ${noBins ? `<p class="mk-warn"><i class="ti ti-info-circle"></i> Counties that haven’t been refreshed from Landportal yet have no acreage breakdown, so they show a dash until you press Refresh.</p>` : ''}
-    <div class="mk-ctl-row">
+    <div class="mk-ctl-row mk-ctl-top">
       <div class="mk-ctl-label">Target criteria</div>
       <div class="mk-crit">
-        <div class="mk-crit-grid">${MK_CRIT.map(([k, f, label, unit]) => {
-          const box = b => `<input class="form-input" id="mk-c-${b}${k}" type="number" step="${k === 'Ppa' ? 500 : 1}" min="0" value="${c[b + k] ?? ''}" placeholder="${b}" aria-label="${label(ui.win)} ${b}imum" onkeydown="mkCritKey(event)">`;
-          const pre = unit === '$' ? '$' : '', post = unit && unit !== '$' ? ` ${unit}` : '';
-          return `<div class="mk-crit-row"><span class="mk-crit-name">${label(ui.win)}</span>${pre}${box('min')}${post}<span class="debt-muted">to</span>${pre}${box('max')}${post}</div>`;
-        }).join('')}</div>
-        <button class="btn btn-sm btn-primary" onclick="applyMkCrit()"><i class="ti ti-search"></i> Find counties</button>
-        ${critOn ? `<button class="btn btn-sm" onclick="clearMkCrit()">Clear</button><span class="mk-crit-count">${mkCritMatches()} counties match</span>` : ''}
+        <div class="mk-crit-grid">
+          <span></span><span class="mk-crit-h">Min</span><span></span><span class="mk-crit-h">Max</span>
+          ${MK_CRIT.map(([k, f, label, unit]) => {
+            const box = b => `<label class="mk-in ${unit === '$' ? 'pre' : unit ? 'post' : ''}">${unit === '$' ? '<span>$</span>' : ''}<input class="form-input" id="mk-c-${b}${k}" type="number" step="${k === 'Ppa' ? 500 : 1}" min="0" value="${c[b + k] ?? ''}" placeholder="Any" aria-label="${label(ui.win)} ${b}imum" onkeydown="mkCritKey(event)">${unit && unit !== '$' ? `<span>${unit}</span>` : ''}</label>`;
+            return `<span class="mk-crit-name">${label(ui.win)}</span>${box('min')}<span class="mk-crit-to">–</span>${box('max')}`;
+          }).join('')}
+          <span></span>
+          <div class="mk-crit-actions">
+            <button class="btn btn-sm btn-primary" onclick="applyMkCrit()"><i class="ti ti-search"></i> Find counties</button>
+            ${critOn ? `<button class="btn btn-sm" onclick="clearMkCrit()">Clear</button><span class="mk-crit-count">${mkCritMatches()} counties match</span>` : ''}
+          </div>
+        </div>
       </div>
     </div>
   </div>`;
@@ -4411,7 +4532,10 @@ function renderMkCounties(fp, tracked){
     unset: c => !c.r || (!c.r.flip && !c.r.subdivide),
     meets: c => c.meets,
   }[filter];
-  if(keep) list = list.filter(keep);
+  if(ui.pick.length) list = list.filter(c => ui.pick.includes(c.fips));   // comma search wins over the chips
+  else if(keep) list = list.filter(keep);
+  const qTerms = mkParseTerms(ui.q[fp]).map(t => mkTermParse(t).t).filter(Boolean);
+  if(qTerms.length) list = list.filter(c => qTerms.some(t => c.name.toLowerCase().includes(t)));
   const byName = (a, b) => a.name.localeCompare(b.name);
   const desc = f => (a, b) => {
     const x = f(a), y = f(b);
@@ -4473,7 +4597,7 @@ function renderMkCounties(fp, tracked){
   return `<div class="mk-body">
     <div class="mk-tools">
       <div class="seg-control mk-filters">${chip('all','All')}${chip('marketing','Marketing')}${chip('flip','Flip yes')}${chip('sub','Subdivide yes')}${chip('no','No')}${chip('unset','Not set')}${critOn ? chip('meets','Meets criteria') : ''}</div>
-      <input class="form-input mk-search" type="search" placeholder="Find a county" oninput="mkSearch(this)" aria-label="Find a county">
+      <input class="form-input mk-search" type="search" placeholder="Find a county (commas for several)" value="${escape(ui.q[fp] || '')}" oninput="setMkQ('${fp}', this.value)" aria-label="Find a county in ${escape(MK_STATE_BY[fp].name)}">
       ${sortSel}
     </div>
     <div class="mk-scroll"><table class="debt-table mk-table">
@@ -4487,13 +4611,7 @@ function renderMkCounties(fp, tracked){
     </div>
   </div>`;
 }
-function mkSearch(input){
-  const q = input.value.trim().toLowerCase();
-  const body = input.closest('.mk-body');
-  body.querySelectorAll('tbody tr[data-name]').forEach(tr => { tr.hidden = !!q && !tr.dataset.name.includes(q); });
-  body.querySelectorAll('tr.mk-divider').forEach(tr => { tr.hidden = !!q; });
-  body.querySelectorAll('tr[data-detail]').forEach(tr => { tr.hidden = !!q && !tr.dataset.detail.includes(q); });
-}
+function setMkQ(fp, v){ const ui = mkUi(); ui.q[fp] = v; app.render(); }
 
 /* ---- Refresh from Landportal ----------------------------------------------- */
 // One Edge Function call per county, three at a time. The function does the
@@ -4560,23 +4678,32 @@ async function refreshMkStates(){
     if(MK.refresh[fp] && MK.refresh[fp].error && /not set up/.test(MK.refresh[fp].error)) break;
   }
 }
-/* ---- State county map (2026-11-28) -------------------------------------------
+/* ---- State county map (2026-11-28, self-hosted rebuild) ----------------------
    The Map button on each state header opens a new browser tab with that
-   state's counties over a street map, so you can see where a county sits
-   relative to the major cities and highways. Counties we market in (flip or
-   subdivide = yes) are light green. Hovering a county shows its stats for the
-   window and acreage currently chosen on the Markets tab.
+   state's counties and its major cities, so you can see where a county sits
+   relative to them. Counties we market in (flip or subdivide = yes) are light
+   green. Hovering a county shows its stats for the window and acreage chosen
+   on the Markets tab.
 
-   The tab is a self-contained page built here from the Markets data already in
-   memory (no extra Supabase or Landportal calls). County shapes come from the
-   us-atlas Census county file and the base map from CARTO (OpenStreetMap
-   data), both loaded from public CDNs by the new tab. */
-const MK_MAP_LIBS = {
-  leafletCss: 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css',
-  leafletJs: 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js',
-  topojson: 'https://cdn.jsdelivr.net/npm/topojson-client@3/dist/topojson-client.min.js',
-  counties: 'https://cdn.jsdelivr.net/npm/us-atlas@3/counties-10m.json',
-};
+   Everything is served from this site (the maps/ folder), no outside map
+   service or key:
+     maps/leaflet.js, maps/leaflet.css  map engine (Leaflet 1.9.4, BSD-2)
+     maps/topojson-client.min.js        shape decoder (ISC)
+     maps/counties-10m.json             Census county and state shapes (us-atlas 3)
+     maps/us-cities.json                towns of 10,000+ (GeoNames, CC BY 4.0),
+                                        neighborhood duplicates removed
+   The tab is built here from the Markets data already in memory, so opening
+   it makes no Supabase or Landportal calls. */
+function mkMapLibs(){
+  const base = new URL('maps/', location.href).href;
+  return {
+    leafletCss: base + 'leaflet.css',
+    leafletJs: base + 'leaflet.js',
+    topojson: base + 'topojson-client.min.js',
+    counties: base + 'counties-10m.json',
+    cities: base + 'us-cities.json',
+  };
+}
 function mkMapData(fp){
   const ui = mkUi(), mask = mkBinMask();
   const counties = mkCounties(fp).map(c => {
@@ -4595,14 +4722,13 @@ function mkMapData(fp){
   return {fp, name: MK_STATE_BY[fp].name, abbr: MK_STATE_BY[fp].abbr, win: ui.win, acres, counties, critOn: mkCritOn(ui.crit)};
 }
 function openMkMap(fp){
-  const html = mkMapHtml(mkMapData(fp), MK_MAP_LIBS);
+  const html = mkMapHtml(mkMapData(fp), mkMapLibs());
   const url = URL.createObjectURL(new Blob([html], {type: 'text/html'}));
   const w = window.open(url, '_blank');
   if(!w) toast('Your browser blocked the new tab. Allow pop-ups for this site and try again.', 'err');
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
-// The whole page for the new tab. Kept as one function so it can be tested on
-// its own with local copies of the libraries.
+// The whole page for the new tab. One function, so it can be tested on its own.
 function mkMapHtml(data, libs){
   const json = JSON.stringify(data).replace(/</g, '\\u003c');
   return `<!DOCTYPE html>
@@ -4612,16 +4738,18 @@ function mkMapHtml(data, libs){
 <link rel="stylesheet" href="${libs.leafletCss}">
 <style>
   html,body{margin:0;height:100%;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:#1f2a22}
-  #map{position:absolute;inset:0}
-  .panel{position:absolute;z-index:1000;top:12px;left:12px;background:#fff;border-radius:10px;box-shadow:0 2px 10px rgba(0,0,0,.15);padding:12px 14px;max-width:300px;font-size:13px;line-height:1.4}
+  #map{position:absolute;inset:0;background:#eef0eb}
+  .panel{position:absolute;z-index:1000;top:12px;left:12px;background:#fff;border-radius:10px;box-shadow:0 2px 10px rgba(0,0,0,.15);padding:12px 14px;max-width:290px;font-size:13px;line-height:1.4}
   .panel h1{font-size:16px;margin:0 0 2px}
   .panel .sub{color:#5b665e;font-size:12px;margin-bottom:8px}
   .key{display:flex;align-items:center;gap:8px;margin:3px 0}
-  .sw{width:16px;height:12px;border-radius:2px;border:1px solid #3f8f3a;background:rgba(141,214,132,.55)}
-  .sw.off{background:rgba(255,255,255,.1);border-color:#8a948c}
-  .sw.meet{background:rgba(141,214,132,.55);border:2px solid #1b5e20}
+  .sw{width:16px;height:12px;border-radius:2px;border:1px solid #4c9a45;background:#cfe8c9}
+  .sw.off{background:#fff;border-color:#a3aba5}
+  .sw.meet{background:#cfe8c9;border:2px solid #1b5e20}
+  .dotkey{width:16px;display:flex;justify-content:center}
+  .dotkey i{display:block;width:8px;height:8px;border-radius:50%;background:#1f2a22;border:1.5px solid #fff;box-shadow:0 0 0 1px #1f2a22}
   .panel label{display:flex;align-items:center;gap:6px;margin-top:8px;cursor:pointer}
-  .err{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:15px;color:#8a1c1c;padding:24px;text-align:center}
+  .err{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:15px;color:#8a1c1c;padding:24px;text-align:center;z-index:2000;background:#eef0eb}
   .leaflet-tooltip.ct{font-size:12.5px;line-height:1.45;padding:8px 10px;border-radius:8px;box-shadow:0 2px 10px rgba(0,0,0,.18)}
   .ct b.nm{font-size:13.5px}
   .ct .tags{color:#2e7d32;font-weight:600;font-size:11.5px;margin-bottom:4px}
@@ -4629,8 +4757,18 @@ function mkMapHtml(data, libs){
   .ct td{padding:1px 0}
   .ct td.v{text-align:right;padding-left:14px;font-weight:600}
   .ct .muted{color:#7a847c;font-weight:400;font-size:11px}
-  .cname{background:none;border:none;box-shadow:none;color:#24442a;font-size:10.5px;font-weight:600;text-shadow:0 0 3px #fff,0 0 3px #fff}
+  .cname{background:none;border:none;box-shadow:none;color:#3d5a42;font-size:10px;font-weight:600;text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 2px #fff;padding:0}
   .cname:before{display:none}
+  .city{position:relative;pointer-events:none}
+  .city i{position:absolute;left:0;top:0;transform:translate(-50%,-50%);border-radius:50%;background:#1f2a22;border:1.5px solid #fff;box-shadow:0 0 0 1px rgba(31,42,34,.7)}
+  .city span{position:absolute;left:7px;top:0;transform:translateY(-50%);white-space:nowrap;font-size:11.5px;font-weight:600;color:#1f2a22;
+    text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 3px #fff,0 0 2px #fff}
+  .city.t1 span{font-size:13.5px;font-weight:700;left:9px}
+  .city.t2 span{font-size:12px}
+  .city.t3 span{font-size:11px;font-weight:500;color:#2d3a30}
+  .city.other span{color:#5b665e}
+  .city.nolabel span{display:none}
+  .leaflet-container{font:inherit}
 </style></head><body>
 <div id="map"></div>
 <div class="panel">
@@ -4639,8 +4777,9 @@ function mkMapHtml(data, libs){
   <div class="key"><span class="sw"></span> Marketing (flip or subdivide yes)</div>
   <div class="key"><span class="sw off"></span> Not marketing</div>
   ${data.critOn ? '<div class="key"><span class="sw meet"></span> Dark outline: meets your target criteria</div>' : ''}
+  <div class="key"><span class="dotkey"><i></i></span> City (bigger dot, bigger city)</div>
   <label><input type="checkbox" id="names"> Show county names</label>
-  <div class="sub" style="margin:8px 0 0">Hover a county for its stats. Scroll to zoom.</div>
+  <div class="sub" style="margin:8px 0 0">Hover a county for its stats. Scroll to zoom in for smaller towns.</div>
 </div>
 <script>window.MKDATA = ${json};<\/script>
 <script src="${libs.leafletJs}"><\/script>
@@ -4649,14 +4788,11 @@ function mkMapHtml(data, libs){
 (function(){
   var D = window.MKDATA;
   function fail(msg){ document.body.insertAdjacentHTML('beforeend', '<div class="err">' + msg + '</div>'); }
-  if(!window.L || !window.topojson){ fail('The map libraries could not load. Check your internet connection and reopen the map.'); return; }
+  if(!window.L || !window.topojson){ fail('The map files could not load. Reload the CRM and open the map again.'); return; }
   var byF = {}; D.counties.forEach(function(c){ byF[c.f] = c; });
-  var map = L.map('map', {zoomSnap: 0.25, preferCanvas: false});
-  map.createPane('labels'); map.getPane('labels').style.zIndex = 650; map.getPane('labels').style.pointerEvents = 'none';
-  var attr = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>';
-  L.tileLayer('https://{s}.basemaps.cartocdn.com/light_nolabels/{z}/{x}/{y}{r}.png', {attribution: attr, subdomains: 'abcd', maxZoom: 18}).addTo(map);
-  // City, town and road labels sit above the county shading so they stay readable.
-  L.tileLayer('https://{s}.basemaps.cartocdn.com/light_only_labels/{z}/{x}/{y}{r}.png', {pane: 'labels', subdomains: 'abcd', maxZoom: 18}).addTo(map);
+  var map = L.map('map', {zoomSnap: 0.25, zoomDelta: 0.5, attributionControl: true});
+  map.attributionControl.setPrefix('');
+  map.attributionControl.addAttribution('Counties: US Census · Cities: <a href="https://www.geonames.org" target="_blank" rel="noopener">GeoNames</a>');
   var num = function(v){ return v == null ? '—' : Number(v).toLocaleString(); };
   var abs = function(v){ return v == null ? '—' : v >= 1e9 ? 'all sold' : (v >= 100 ? v.toFixed(0) : v.toFixed(1)) + '%'; };
   function tip(c){
@@ -4679,37 +4815,84 @@ function mkMapHtml(data, libs){
     var mk = c && (c.flip === 'yes' || c.sub === 'yes');
     var meet = c && c.meets === true;
     return {
-      color: meet ? '#1b5e20' : mk ? '#3f8f3a' : '#8a948c',
-      weight: meet ? 2.2 : mk ? 1.2 : 0.7,
-      fillColor: mk ? '#8dd684' : '#ffffff',
-      fillOpacity: mk ? 0.5 : 0.04,
+      color: meet ? '#1b5e20' : mk ? '#4c9a45' : '#a3aba5',
+      weight: meet ? 2.2 : mk ? 1 : 0.7,
+      fillColor: mk ? '#cfe8c9' : '#ffffff',
+      fillOpacity: 1,
     };
   }
-  fetch('${libs.counties}').then(function(r){ if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function(topo){
-    var all = topojson.feature(topo, topo.objects.counties).features;
-    var feats = all.filter(function(f){ return String(f.id).slice(0, 2) === D.fp; });
-    var stateGeom = topo.objects.states.geometries.filter(function(g){ return g.id === D.fp; });
-    var outline = L.geoJSON(topojson.feature(topo, {type: 'GeometryCollection', geometries: stateGeom}), {
-      style: {color: '#2b3a2e', weight: 2.2, fill: false}, interactive: false,
+  Promise.all([
+    fetch('${libs.counties}').then(function(r){ if(!r.ok) throw new Error('county shapes HTTP ' + r.status); return r.json(); }),
+    fetch('${libs.cities}').then(function(r){ if(!r.ok) throw new Error('cities HTTP ' + r.status); return r.json(); }),
+  ]).then(function(res){
+    var topo = res[0], cityFile = res[1];
+    // Neighboring states: pale land with their outlines, for context.
+    L.geoJSON(topojson.feature(topo, topo.objects.states), {
+      style: function(f){ return f.id === D.fp ? {stroke: false, fill: false} : {color: '#c4cac4', weight: 1, fillColor: '#f7f8f5', fillOpacity: 1}; },
+      interactive: false,
     }).addTo(map);
+    var feats = topojson.feature(topo, topo.objects.counties).features.filter(function(f){ return String(f.id).slice(0, 2) === D.fp; });
     var nameLayer = L.layerGroup();
     var layer = L.geoJSON({type: 'FeatureCollection', features: feats}, {
       style: function(f){ return style(byF[f.id]); },
       onEachFeature: function(f, lyr){
         var c = byF[f.id] || {f: f.id, n: f.properties.name};
-        lyr.bindTooltip(tip(c), {sticky: true, className: 'ct', direction: 'top', offset: [0, -8]});
+        lyr.bindTooltip(tip(c), {sticky: true, className: 'ct', direction: 'top', offset: [0, -10]});
         lyr.on('mouseover', function(){ lyr.setStyle({weight: 3, color: '#14361a'}); lyr.bringToFront(); });
         lyr.on('mouseout', function(){ layer.resetStyle(lyr); });
         nameLayer.addLayer(L.tooltip({permanent: true, direction: 'center', className: 'cname', interactive: false})
           .setLatLng(lyr.getBounds().getCenter()).setContent(c.n));
       },
     }).addTo(map);
-    outline.bringToFront();
-    map.fitBounds(outline.getBounds(), {padding: [20, 20]});
+    var stateGeom = topo.objects.states.geometries.filter(function(g){ return g.id === D.fp; });
+    var outline = L.geoJSON(topojson.feature(topo, {type: 'GeometryCollection', geometries: stateGeom}), {
+      style: {color: '#2b3a2e', weight: 2.4, fill: false}, interactive: false,
+    }).addTo(map);
+    map.fitBounds(outline.getBounds(), {padding: [24, 24]});
+    var z0 = map.getZoom();
+    map.setMinZoom(z0 - 1.5); map.setMaxZoom(z0 + 4);
+
+    // ---- Cities: own pane above the counties; never block county hover. ----
+    map.createPane('cities'); map.getPane('cities').style.zIndex = 640; map.getPane('cities').style.pointerEvents = 'none';
+    var view = outline.getBounds().pad(0.35);
+    var cities = cityFile.cities.filter(function(c){ return view.contains([c[4], c[3]]); });
+    // Bigger cities first: they win label space.
+    cities.sort(function(a, b){ return b[2] - a[2]; });
+    var cityLabel = function(c){ return c[1] === D.abbr || c[1] === 'DC' ? c[0] : c[0] + ', ' + c[1]; };
+    var tier = function(p){ return p >= 100000 ? 1 : p >= 40000 ? 2 : p >= 15000 ? 3 : 4; };
+    // Which tiers show at a zoom level, relative to the zoom that fits the state.
+    var maxTier = function(z){ var d = z - z0; return d < 0.5 ? 2 : d < 1.25 ? 3 : 4; };
+    var marks = cities.map(function(c){
+      var t = tier(c[2]), size = t === 1 ? 10 : t === 2 ? 8 : t === 3 ? 6 : 5;
+      var icon = L.divIcon({className: '', iconSize: [0, 0],
+        html: '<div class="city t' + t + (c[1] === D.abbr ? '' : ' other') + '"><i style="width:' + size + 'px;height:' + size + 'px"></i><span>' +
+          cityLabel(c) + '</span></div>'});
+      return {c: c, t: t, m: L.marker([c[4], c[3]], {icon: icon, pane: 'cities', interactive: false, keyboard: false})};
+    });
+    var shown = L.layerGroup().addTo(map);
+    function placeCities(){
+      shown.clearLayers();
+      var z = map.getZoom(), mt = maxTier(z), boxes = [], bounds = map.getBounds().pad(0.1);
+      marks.forEach(function(k){
+        if(k.t > mt || !bounds.contains(k.m.getLatLng())) return;
+        var p = map.latLngToContainerPoint(k.m.getLatLng());
+        var label = cityLabel(k.c);
+        var w = label.length * (k.t === 1 ? 7.8 : 6.6) + 14, h = k.t === 1 ? 17 : 15;
+        var box = [p.x - 6, p.y - h / 2, p.x + w, p.y + h / 2];
+        var dotBox = [p.x - 6, p.y - 6, p.x + 6, p.y + 6];
+        var hit = function(b){ return boxes.some(function(o){ return b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]; }); };
+        if(!hit(box)){ boxes.push(box); k.m.addTo(shown); setLabel(k, true); }
+        else if(k.t === 1 && !hit(dotBox)){ boxes.push(dotBox); k.m.addTo(shown); setLabel(k, false); }
+      });
+    }
+    function setLabel(k, on){ var el = k.m.getElement(); if(el && el.firstChild) el.firstChild.classList.toggle('nolabel', !on); }
+    map.on('zoomend moveend', placeCities);
+    placeCities();
+
     document.getElementById('names').addEventListener('change', function(e){
       if(e.target.checked) nameLayer.addTo(map); else map.removeLayer(nameLayer);
     });
-  }).catch(function(e){ fail('County shapes could not load (' + e.message + '). Check your internet connection and reopen the map.'); });
+  }).catch(function(e){ fail('The map data could not load (' + e.message + '). Reload the CRM and open the map again.'); });
 })();
 <\/script>
 </body></html>`;
