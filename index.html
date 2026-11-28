@@ -177,16 +177,22 @@ input,select,textarea{font:inherit;color:inherit}
 .mk-crit label{display:inline-flex;align-items:center;gap:6px}
 .mk-crit .form-input{width:76px;padding:4px 8px;font-size:12.5px}
 .mk-ctl-top{align-items:flex-start}
-.mk-crit-toggle{all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:4px;width:140px;flex:none;font-size:11px;font-weight:600;color:var(--ink-3);text-transform:uppercase;letter-spacing:.06em}
-.mk-crit-toggle:hover{color:var(--ink)}
-.mk-crit-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
-.mk-crit-toggle .mk-chev{font-size:14px;transition:transform .15s}
-.mk-crit-toggle .mk-chev.open{transform:rotate(90deg)}
-.mk-ctl-top .mk-crit-toggle{padding-top:26px}
-.mk-crit-summary{all:unset;cursor:pointer;font-size:12.5px;color:var(--ink-3)}
-.mk-crit-summary:hover{color:var(--ink-2);text-decoration:underline}
-.mk-crit-summary-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12.5px}
-.mk-crit-chip{padding:3px 10px;border-radius:999px;background:var(--accent-soft,#e3f0df);color:var(--ink-2);border:1px solid var(--border)}
+.mk-crit-wrap{position:relative;display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex:1;min-width:0;font-size:12.5px}
+.mk-crit-btn{display:inline-flex;align-items:center;gap:6px}
+.mk-crit-btn .seg-count{margin-left:2px}
+.mk-crit-caret{font-size:13px;transition:transform .15s}
+.mk-crit-btn.open .mk-crit-caret{transform:rotate(180deg)}
+.mk-crit-hint{font-size:12.5px}
+.mk-crit-pop{position:absolute;z-index:60;top:calc(100% + 8px);left:0;width:max-content;max-width:calc(100vw - 48px);background:var(--surface,#fff);border:1px solid var(--border);border-radius:12px;
+  box-shadow:0 12px 32px rgba(0,0,0,.14),0 2px 6px rgba(0,0,0,.06);padding:12px 16px 14px}
+.mk-crit-pop-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;font-size:13.5px}
+.mk-crit-x{all:unset;cursor:pointer;width:28px;height:28px;display:grid;place-items:center;border-radius:8px;color:var(--ink-3)}
+.mk-crit-x:hover{background:var(--surface-2,#f1efe8);color:var(--ink)}
+.mk-crit-x:focus-visible{outline:2px solid var(--accent)}
+.mk-crit-clear{all:unset;cursor:pointer;font-size:12.5px;color:var(--ink-3);text-decoration:underline;white-space:nowrap}
+.mk-crit-clear:hover{color:var(--danger,#b42318)}
+.mk-crit-count{white-space:nowrap}
+.mk-crit-chip{white-space:nowrap;font-size:12px;padding:3px 10px;border-radius:999px;background:var(--accent-soft,#e3f0df);color:var(--ink-2);border:1px solid var(--border)}
 .mk-ctl-top .mk-ctl-label{padding-top:26px}
 .mk-crit-grid{display:grid;grid-template-columns:170px 116px 18px 116px;gap:6px 8px;align-items:center}
 .mk-crit-h{font-size:11px;font-weight:600;color:var(--ink-3);text-transform:uppercase;letter-spacing:.06em;padding-left:2px}
@@ -199,10 +205,12 @@ input,select,textarea{font:inherit;color:inherit}
 .mk-in>span{position:absolute;top:50%;transform:translateY(-50%);font-size:12px;color:var(--ink-3);pointer-events:none}
 .mk-in.pre>span{left:9px}
 .mk-in.post>span{right:10px}
-.mk-in input::-webkit-outer-spin-button,.mk-in input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
-.mk-in input[type=number]{-moz-appearance:textfield}
+/* No up/down spinner arrows on any number box (2026-11-28). */
+input[type=number]::-webkit-outer-spin-button,input[type=number]::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+input[type=number]{-moz-appearance:textfield;appearance:textfield}
 .mk-crit-actions{grid-column:2 / span 3;display:flex;align-items:center;gap:8px;margin-top:6px;white-space:nowrap}
 .mk-crit-actions .btn{white-space:nowrap;flex:none}
+.mk-crit-pop .mk-crit-actions{grid-column:1 / -1;justify-content:flex-end;margin-top:10px;padding-top:10px;border-top:1px solid var(--border)}
 @media (max-width:700px){.mk-crit-grid{grid-template-columns:1fr 1fr 12px 1fr}.mk-crit-actions{grid-column:1 / -1}.mk-ctl-top .mk-ctl-label{padding-top:0}}
 .mk-warn{margin:0;font-size:12px;color:var(--warn-ink);background:var(--warn-soft);padding:6px 10px;border-radius:var(--r-sm)}
 .mk-cname{all:unset;cursor:pointer;font-weight:600;color:var(--ink)}
@@ -4041,8 +4049,8 @@ function mkUi(){
       filter: {}, sort: {}, customLo: '5', customHi: '20',
       // Search state lives here, not just in the input boxes, so a background
       // repaint (e.g. a refresh finishing a county) can't wipe it (2026-11-28).
-      searchSt: get('mkSt', ''),
-      critOpen: !!get('mkCritOpen', false),   // show only this state ('' = all)
+      searchSt: get('mkSt', ''),   // show only this state ('' = all)
+      critOpen: false,             // Target criteria dropdown
       findQ: '', findOpen: false, findI: 0,
       pick: [],                    // counties pulled up by a comma search
       q: {},                       // per-state "Find a county" text
@@ -4099,6 +4107,7 @@ function applyMkCrit(){
   const num = id => { const el = document.getElementById(id); const n = el && el.value !== '' ? parseFloat(el.value) : null; return Number.isFinite(n) ? n : null; };
   ui.crit = {};
   MK_CRIT.forEach(([k]) => { ['min', 'max'].forEach(b => { const v = num(`mk-c-${b}${k}`); if(v != null) ui.crit[b + k] = v; }); });
+  ui.critOpen = false;
   mkSave('mkCrit', ui.crit);
   const on = mkCritOn(ui.crit);
   ui.filter = {};
@@ -4419,22 +4428,26 @@ function renderMkControls(){
       ${renderMkAcreDropdown()}
     </div>
     ${noBins ? `<p class="mk-warn"><i class="ti ti-info-circle"></i> Counties that haven’t been refreshed from Landportal yet have no acreage breakdown, so they show a dash until you press Refresh.</p>` : ''}
-    <div class="mk-ctl-row ${ui.critOpen ? 'mk-ctl-top' : ''}">
-      <button type="button" class="mk-ctl-label mk-crit-toggle" onclick="toggleMkCrit()" aria-expanded="${!!ui.critOpen}">
-        <i class="ti ti-chevron-right mk-chev ${ui.critOpen ? 'open' : ''}"></i> Target criteria</button>
-      ${ui.critOpen ? '' : (() => {
-        const on = MK_CRIT.filter(([k]) => c['min' + k] != null || c['max' + k] != null);
-        if(!on.length) return `<button type="button" class="mk-crit-summary" onclick="toggleMkCrit()">None set · open to filter counties by sold, for sale, absorption, $/ac and days on market</button>`;
-        const fmt = (k, unit, v) => unit === '$' ? '$' + Number(v).toLocaleString() : Number(v).toLocaleString() + (unit === '%' ? '%' : unit ? ' ' + unit : '');
-        const chips = on.map(([k, f, label, unit]) => {
-          const lo = c['min' + k], hi = c['max' + k];
-          const rng = lo != null && hi != null ? `${fmt(k, unit, lo)}–${fmt(k, unit, hi)}` : lo != null ? `≥ ${fmt(k, unit, lo)}` : `≤ ${fmt(k, unit, hi)}`;
-          return `<span class="mk-crit-chip">${label(ui.win)} ${rng}</span>`;
-        }).join('');
-        return `<div class="mk-crit-summary-row">${chips}<span class="mk-crit-count">${mkCritMatches()} counties match</span>
-          <button class="btn btn-sm" onclick="clearMkCrit()">Clear</button></div>`;
-      })()}
-      ${ui.critOpen ? `<div class="mk-crit">
+    <div class="mk-ctl-row">
+      <div class="mk-ctl-label">Target criteria</div>
+      <div class="mk-crit-wrap">
+        ${(() => {
+          const on = MK_CRIT.filter(([k]) => c['min' + k] != null || c['max' + k] != null);
+          const fmt = (unit, v) => unit === '$' ? '$' + Number(v).toLocaleString() : Number(v).toLocaleString() + (unit === '%' ? '%' : unit ? ' ' + unit : '');
+          const chips = on.map(([k, f, label, unit]) => {
+            const lo = c['min' + k], hi = c['max' + k];
+            const rng = lo != null && hi != null ? `${fmt(unit, lo)}–${fmt(unit, hi)}` : lo != null ? `≥ ${fmt(unit, lo)}` : `≤ ${fmt(unit, hi)}`;
+            return `<span class="mk-crit-chip">${label(ui.win)} ${rng}</span>`;
+          }).join('');
+          return `<button type="button" class="btn btn-sm mk-crit-btn ${ui.critOpen ? 'open' : ''}" onclick="toggleMkCrit()" aria-expanded="${!!ui.critOpen}" aria-haspopup="dialog">
+              <i class="ti ti-adjustments-horizontal"></i> ${on.length ? `Edit criteria <span class="seg-count">${on.length}</span>` : 'Set criteria'} <i class="ti ti-chevron-down mk-crit-caret"></i></button>
+            ${on.length ? `${chips}<span class="mk-crit-count">${mkCritMatches()} counties match</span><button type="button" class="mk-crit-clear" onclick="clearMkCrit()">Clear</button>`
+              : `<span class="debt-muted mk-crit-hint">Filter counties by sold, for sale, absorption, $/ac and days on market</span>`}`;
+        })()}
+        ${ui.critOpen ? `<div class="mk-crit-pop" role="dialog" aria-label="Target criteria">
+          <div class="mk-crit-pop-head"><b>Target criteria</b>
+            <button type="button" class="mk-crit-x" onclick="toggleMkCrit()" aria-label="Close" title="Close (Esc)"><i class="ti ti-x"></i></button></div>
+          <div class="mk-crit">
         <div class="mk-crit-grid">
           <span></span><span class="mk-crit-h">Min</span><span></span><span class="mk-crit-h">Max</span>
           ${MK_CRIT.map(([k, f, label, unit]) => {
@@ -4447,12 +4460,28 @@ function renderMkControls(){
             ${critOn ? `<button class="btn btn-sm" onclick="clearMkCrit()">Clear</button><span class="mk-crit-count">${mkCritMatches()} counties match</span>` : ''}
           </div>
         </div>
-      </div>` : ''}
+          </div>
+        </div>` : ''}
+      </div>
     </div>
   </div>`;
 }
-// Target criteria opens and closes; remembered on this device (2026-11-28).
-function toggleMkCrit(){ const ui = mkUi(); ui.critOpen = !ui.critOpen; mkSave('mkCritOpen', ui.critOpen); app.render(); }
+// Target criteria opens as a dropdown panel; closes with X, Escape, a click
+// outside it, or Find counties (2026-11-28).
+function toggleMkCrit(force){
+  const ui = mkUi();
+  const next = typeof force === 'boolean' ? force : !ui.critOpen;
+  if(next === !!ui.critOpen) return;
+  ui.critOpen = next;
+  app.render();
+  if(next) requestAnimationFrame(() => { const f = document.querySelector('.mk-crit-pop input'); if(f) f.focus(); });
+}
+document.addEventListener('mousedown', e => {
+  if(!state.mk || !state.mk.critOpen) return;
+  if(e.target.closest && e.target.closest('.mk-crit-wrap')) return;
+  toggleMkCrit(false);
+});
+document.addEventListener('keydown', e => { if(e.key === 'Escape' && state.mk && state.mk.critOpen) toggleMkCrit(false); });
 
 function mkCritMatches(){
   const mask = mkBinMask();
@@ -4662,7 +4691,7 @@ async function refreshMkState(fp, onlyMarketing){
         if(error) throw error;
         if(data && data.code === 'not_configured'){ job.cancel = true; job.error = 'Landportal API key is not set up yet.'; openMkSetup(); break; }
         if(!data || !data.ok) throw new Error((data && data.error) || 'Refresh failed');
-        MK.counties[fips] = {...(MK.counties[fips] || {}), ...data.row};
+        mkMergeServer(fips, data.row);
       }catch(e){
         job.failed++;
         job.error = `${job.failed} ${job.failed === 1 ? 'county' : 'counties'} failed: ${e.message || e}`;
@@ -4689,7 +4718,7 @@ async function refreshMkCounty(fips){
     if(error) throw error;
     if(data && data.code === 'not_configured'){ openMkSetup(); throw new Error('Landportal is not connected'); }
     if(!data || !data.ok) throw new Error((data && data.error) || 'Refresh failed');
-    MK.counties[fips] = {...(MK.counties[fips] || {}), ...data.row};
+    mkMergeServer(fips, data.row);
     toast(`${mkCountyName(fips).split(',')[0]} refreshed`);
   }catch(e){
     toast('Could not refresh: ' + (e.message || e), 'err');
@@ -4935,22 +4964,55 @@ function openMkSetup(){
 }
 
 /* ---- Edits ------------------------------------------------------------------- */
-async function mkUpsert(fips, patch){
+// Fields only people set (never Landportal). Server rows coming back from a
+// refresh must not overwrite them: a refresh reads the row when it starts, so
+// a yes/no clicked while it ran would flip back on screen, and a second click
+// to "fix" it then toggled the saved value off (bug fixed 2026-11-28).
+const MK_USER_FIELDS = ['flip', 'subdivide', 'notes', 'notes_flip', 'notes_sub'];
+function mkMergeServer(fips, row){
+  const cur = MK.counties[fips] || {};
+  const merged = {...cur, ...row};
+  if(MK.counties[fips]) MK_USER_FIELDS.forEach(f => { if(f in cur) merged[f] = cur[f]; });
+  MK.counties[fips] = merged;
+}
+// Saves run one at a time per county, in click order, so two quick clicks
+// can't reach the database out of order. Each save writes only its own fields
+// and only those fields are taken back from the reply.
+MK.saveChain = MK.saveChain || {};
+MK.saveSeq = MK.saveSeq || {};
+function mkUpsert(fips, patch){
   const sb = StorageAdapter.supabase;
-  if(!sb){ toast('Not connected', 'err'); return false; }
-  const before = MK.counties[fips] ? {...MK.counties[fips]} : null;
+  if(!sb){ toast('Not connected', 'err'); return Promise.resolve(false); }
+  const fields = Object.keys(patch);
+  const before = {};
+  const cur = MK.counties[fips];
+  fields.forEach(f => { before[f] = cur ? (cur[f] ?? null) : null; });
   const now = new Date().toISOString();
-  MK.counties[fips] = {...(before || {fips, state_fp: fips.slice(0,2)}), ...patch, updated_at: now};
+  // Show it straight away.
+  MK.counties[fips] = {...(cur || {fips, state_fp: fips.slice(0,2)}), ...patch, updated_at: now};
+  const seq = {};
+  fields.forEach(f => { const k = fips + '|' + f; seq[f] = MK.saveSeq[k] = (MK.saveSeq[k] || 0) + 1; });
   app.render();
-  const {data, error} = await sb.from('market_counties').upsert({fips, state_fp: fips.slice(0,2), ...patch, updated_at: now}).select().single();
-  if(error){
-    if(before) MK.counties[fips] = before; else delete MK.counties[fips];
-    app.render();
-    toast('Could not save: ' + error.message, 'err');
-    return false;
-  }
-  MK.counties[fips] = data;
-  return true;
+  const run = async () => {
+    const {data, error} = await sb.from('market_counties')
+      .upsert({fips, state_fp: fips.slice(0,2), ...patch, updated_at: now}).select(fields.join(',') + ',updated_at').single();
+    if(error){
+      // Undo only what's still ours: a later click on the same field wins.
+      const row = MK.counties[fips] || {};
+      fields.forEach(f => { if(MK.saveSeq[fips + '|' + f] === seq[f]) row[f] = before[f]; });
+      MK.counties[fips] = row;
+      app.render();
+      toast('Could not save: ' + error.message, 'err');
+      return false;
+    }
+    const row = MK.counties[fips] || {};
+    fields.forEach(f => { if(MK.saveSeq[fips + '|' + f] === seq[f]) row[f] = data[f]; });
+    MK.counties[fips] = row;
+    return true;
+  };
+  const p = (MK.saveChain[fips] || Promise.resolve()).then(run, run);
+  MK.saveChain[fips] = p.catch(() => {});
+  return p;
 }
 // Yes / no choices keep an undo history (this session only, last 50).
 MK.undo = MK.undo || [];
@@ -5376,8 +5438,6 @@ function renderMkVelocity(c){
       const cut = r.stale_cutoff_days;
       const freshLbl = v.hasFresh ? `listed under ${cut} days (${Math.round(v.fs * 100)}% of county listings)` : 'not refreshed since this was added, so every listing counts';
       const timeTxt = v.months == null ? 'No sales' : `${mkMo(v.months)} mo`;
-      const confTxt = v.confidence === 'Thin' ? `Thin data: about ${n1(v.sold12)} comparable sales in 12 months, so treat this loosely or widen the size range.`
-        : v.confidence === 'Moderate' ? `About ${n1(v.sold12)} comparable sales in 12 months.` : `About ${n1(v.sold12)} comparable sales in 12 months, a solid sample.`;
       body = `<div class="mkc-summary">
           <div><span>Expected time to sell</span><b>${timeTxt}</b><small>${v.days != null ? `About ${v.days.toLocaleString()} days for a well-priced ${cfg.acres} ac parcel` : 'No comparable sales in 12 months'}</small></div>
           <div><span>Competing listings</span><b>${n1(v.competing)}</b><small>of ${n1(v.active)} for sale at ${band}; the rest are stale</small></div>
@@ -5393,9 +5453,7 @@ function renderMkVelocity(c){
             <tr><td><b>Expected time to sell</b> = competing ÷ sales per month</td><td class="num"><b>${timeTxt}</b></td></tr>
           </tbody>
         </table></div>
-        <p class="debt-muted mkc-note">${confTxt} Size buckets that only partly overlap ${band} count for the part inside it.
-          Stale listings (older than this county's cutoff of ${cut != null ? cut + ' days' : 'n/a'}, where old listings start piling up beyond the normal pace, kept between 90 days and 2× the median listing age) are left out because they aren't competing for today's buyers.
-          Assumes a well-priced listing.</p>`;
+`;
     }
   }
   return `<div class="mkc"><div class="mk-ctl-label">Expected time to sell</div>${inputs}${body}</div>`;
