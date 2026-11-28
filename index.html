@@ -4672,6 +4672,17 @@ function setMkQ(fp, v){ const ui = mkUi(); ui.q[fp] = v; app.render(); }
 // One Edge Function call per county, three at a time. The function does the
 // paging against Landportal and writes the county's row; we just collect the
 // rows as they come back and repaint every few.
+// The $/acre breakdown (ppa / ppa_sum) is a second, separate Landportal pull
+// (about 15 to 30 filter searches). Every refresh now pulls it right after the
+// county's stats, so the price-per-acre chart is never older than the stats
+// (2026-11-28). Throws on failure; callers decide how to report it.
+async function mkPullPpaFor(sb, fips){
+  const {data, error} = await sb.functions.invoke('market-refresh', {body:{fips, ppaOnly:true}});
+  if(error) throw error;
+  if(!data || !data.ok) throw new Error((data && data.error) || 'Price per acre pull failed');
+  MK.counties[fips] = {...(MK.counties[fips] || {fips, state_fp: fips.slice(0,2)}), ppa_at: data.ppa_at, ppa_sum: data.ppa_sum};
+  delete MK.ppaFull[fips];
+}
 async function refreshMkState(fp, onlyMarketing){
   const sb = StorageAdapter.supabase;
   if(!sb) return toast('Not connected', 'err');
@@ -4692,6 +4703,8 @@ async function refreshMkState(fp, onlyMarketing){
         if(data && data.code === 'not_configured'){ job.cancel = true; job.error = 'Landportal API key is not set up yet.'; openMkSetup(); break; }
         if(!data || !data.ok) throw new Error((data && data.error) || 'Refresh failed');
         mkMergeServer(fips, data.row);
+        try{ await mkPullPpaFor(sb, fips); }
+        catch(e){ job.ppaFailed = (job.ppaFailed || 0) + 1; }
       }catch(e){
         job.failed++;
         job.error = `${job.failed} ${job.failed === 1 ? 'county' : 'counties'} failed: ${e.message || e}`;
@@ -4703,6 +4716,7 @@ async function refreshMkState(fp, onlyMarketing){
   await Promise.all([worker(), worker(), worker()]);
   job.running = false;
   if(!job.cancel && !job.failed){ job.error = null; toast(`${MK_STATE_BY[fp].name} refreshed`); }
+  if(job.ppaFailed) toast(`${MK_STATE_BY[fp].name}: price per acre didn't pull for ${job.ppaFailed} count${job.ppaFailed === 1 ? 'y' : 'ies'}. Open one and press Pull again.`, 'err');
   app.render();
 }
 function cancelMkRefresh(fp){ if(MK.refresh[fp]) MK.refresh[fp].cancel = true; }
@@ -4719,7 +4733,9 @@ async function refreshMkCounty(fips){
     if(data && data.code === 'not_configured'){ openMkSetup(); throw new Error('Landportal is not connected'); }
     if(!data || !data.ok) throw new Error((data && data.error) || 'Refresh failed');
     mkMergeServer(fips, data.row);
-    toast(`${mkCountyName(fips).split(',')[0]} refreshed`);
+    let ppaOk = true;
+    try{ await mkPullPpaFor(sb, fips); loadMkPpaFull(fips); }catch(e){ ppaOk = false; }
+    toast(ppaOk ? `${mkCountyName(fips).split(',')[0]} refreshed` : `${mkCountyName(fips).split(',')[0]} refreshed, but price per acre didn't pull. Press Pull again.`, ppaOk ? undefined : 'err');
   }catch(e){
     toast('Could not refresh: ' + (e.message || e), 'err');
   }
