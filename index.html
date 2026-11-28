@@ -4377,6 +4377,7 @@ function renderMkState(fp, tracked){
         ${stats}
       </button>
       ${mkrStateBtn(fp)}
+      <button type="button" class="btn btn-sm mk-head-btn" onclick="openMkMap('${fp}')" title="Open a county map of ${escape(st.name)} in a new tab"><i class="ti ti-map-2"></i> Map</button>
       ${rf && rf.running
         ? `<button type="button" class="btn btn-sm mk-head-btn" onclick="cancelMkRefresh('${fp}')" title="Stop refreshing"><i class="ti ti-player-stop"></i> Stop</button>`
         : `<button type="button" class="btn btn-sm mk-head-btn" onclick="refreshMkState('${fp}')" title="Pull the latest Landportal data for ${escape(st.name)}"><i class="ti ti-refresh"></i> Refresh</button>`}
@@ -4558,6 +4559,160 @@ async function refreshMkStates(){
     await refreshMkState(fp, true);
     if(MK.refresh[fp] && MK.refresh[fp].error && /not set up/.test(MK.refresh[fp].error)) break;
   }
+}
+/* ---- State county map (2026-11-28) -------------------------------------------
+   The Map button on each state header opens a new browser tab with that
+   state's counties over a street map, so you can see where a county sits
+   relative to the major cities and highways. Counties we market in (flip or
+   subdivide = yes) are light green. Hovering a county shows its stats for the
+   window and acreage currently chosen on the Markets tab.
+
+   The tab is a self-contained page built here from the Markets data already in
+   memory (no extra Supabase or Landportal calls). County shapes come from the
+   us-atlas Census county file and the base map from CARTO (OpenStreetMap
+   data), both loaded from public CDNs by the new tab. */
+const MK_MAP_LIBS = {
+  leafletCss: 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css',
+  leafletJs: 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js',
+  topojson: 'https://cdn.jsdelivr.net/npm/topojson-client@3/dist/topojson-client.min.js',
+  counties: 'https://cdn.jsdelivr.net/npm/us-atlas@3/counties-10m.json',
+};
+function mkMapData(fp){
+  const ui = mkUi(), mask = mkBinMask();
+  const counties = mkCounties(fp).map(c => {
+    const r = MK.counties[c.fips] || null, m = mkMetrics(r, mask);
+    return {
+      f: c.fips, n: c.name,
+      flip: r ? r.flip || null : null, sub: r ? r.subdivide || null : null,
+      sold: m.sold, active: m.active, abs: m.abs === Infinity ? 1e9 : m.abs,
+      ppa: r && r.ppa_5_10 != null ? r.ppa_5_10 : null, ppaN: r ? r.ppa_5_10_n || 0 : 0,
+      dom: r && r.dom_days != null ? r.dom_days : null,
+      at: r && r.stats_at ? r.stats_at.slice(0, 10) : null,
+      meets: mkMeets(m),
+    };
+  });
+  const acres = ui.acres.length ? [...ui.acres].sort((a, b) => a[0] - b[0]).map(mkRangeLabel).join(', ') : 'All sizes';
+  return {fp, name: MK_STATE_BY[fp].name, abbr: MK_STATE_BY[fp].abbr, win: ui.win, acres, counties, critOn: mkCritOn(ui.crit)};
+}
+function openMkMap(fp){
+  const html = mkMapHtml(mkMapData(fp), MK_MAP_LIBS);
+  const url = URL.createObjectURL(new Blob([html], {type: 'text/html'}));
+  const w = window.open(url, '_blank');
+  if(!w) toast('Your browser blocked the new tab. Allow pop-ups for this site and try again.', 'err');
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+// The whole page for the new tab. Kept as one function so it can be tested on
+// its own with local copies of the libraries.
+function mkMapHtml(data, libs){
+  const json = JSON.stringify(data).replace(/</g, '\\u003c');
+  return `<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${data.name} county map · Utopian Land CRM</title>
+<link rel="stylesheet" href="${libs.leafletCss}">
+<style>
+  html,body{margin:0;height:100%;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:#1f2a22}
+  #map{position:absolute;inset:0}
+  .panel{position:absolute;z-index:1000;top:12px;left:12px;background:#fff;border-radius:10px;box-shadow:0 2px 10px rgba(0,0,0,.15);padding:12px 14px;max-width:300px;font-size:13px;line-height:1.4}
+  .panel h1{font-size:16px;margin:0 0 2px}
+  .panel .sub{color:#5b665e;font-size:12px;margin-bottom:8px}
+  .key{display:flex;align-items:center;gap:8px;margin:3px 0}
+  .sw{width:16px;height:12px;border-radius:2px;border:1px solid #3f8f3a;background:rgba(141,214,132,.55)}
+  .sw.off{background:rgba(255,255,255,.1);border-color:#8a948c}
+  .sw.meet{background:rgba(141,214,132,.55);border:2px solid #1b5e20}
+  .panel label{display:flex;align-items:center;gap:6px;margin-top:8px;cursor:pointer}
+  .err{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:15px;color:#8a1c1c;padding:24px;text-align:center}
+  .leaflet-tooltip.ct{font-size:12.5px;line-height:1.45;padding:8px 10px;border-radius:8px;box-shadow:0 2px 10px rgba(0,0,0,.18)}
+  .ct b.nm{font-size:13.5px}
+  .ct .tags{color:#2e7d32;font-weight:600;font-size:11.5px;margin-bottom:4px}
+  .ct table{border-collapse:collapse}
+  .ct td{padding:1px 0}
+  .ct td.v{text-align:right;padding-left:14px;font-weight:600}
+  .ct .muted{color:#7a847c;font-weight:400;font-size:11px}
+  .cname{background:none;border:none;box-shadow:none;color:#24442a;font-size:10.5px;font-weight:600;text-shadow:0 0 3px #fff,0 0 3px #fff}
+  .cname:before{display:none}
+</style></head><body>
+<div id="map"></div>
+<div class="panel">
+  <h1>${data.name}</h1>
+  <div class="sub">Sold and absorption: last ${data.win} month${data.win === '1' ? '' : 's'} · ${data.acres}</div>
+  <div class="key"><span class="sw"></span> Marketing (flip or subdivide yes)</div>
+  <div class="key"><span class="sw off"></span> Not marketing</div>
+  ${data.critOn ? '<div class="key"><span class="sw meet"></span> Dark outline: meets your target criteria</div>' : ''}
+  <label><input type="checkbox" id="names"> Show county names</label>
+  <div class="sub" style="margin:8px 0 0">Hover a county for its stats. Scroll to zoom.</div>
+</div>
+<script>window.MKDATA = ${json};<\/script>
+<script src="${libs.leafletJs}"><\/script>
+<script src="${libs.topojson}"><\/script>
+<script>
+(function(){
+  var D = window.MKDATA;
+  function fail(msg){ document.body.insertAdjacentHTML('beforeend', '<div class="err">' + msg + '</div>'); }
+  if(!window.L || !window.topojson){ fail('The map libraries could not load. Check your internet connection and reopen the map.'); return; }
+  var byF = {}; D.counties.forEach(function(c){ byF[c.f] = c; });
+  var map = L.map('map', {zoomSnap: 0.25, preferCanvas: false});
+  map.createPane('labels'); map.getPane('labels').style.zIndex = 650; map.getPane('labels').style.pointerEvents = 'none';
+  var attr = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>';
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/light_nolabels/{z}/{x}/{y}{r}.png', {attribution: attr, subdomains: 'abcd', maxZoom: 18}).addTo(map);
+  // City, town and road labels sit above the county shading so they stay readable.
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/light_only_labels/{z}/{x}/{y}{r}.png', {pane: 'labels', subdomains: 'abcd', maxZoom: 18}).addTo(map);
+  var num = function(v){ return v == null ? '—' : Number(v).toLocaleString(); };
+  var abs = function(v){ return v == null ? '—' : v >= 1e9 ? 'all sold' : (v >= 100 ? v.toFixed(0) : v.toFixed(1)) + '%'; };
+  function tip(c){
+    var tags = [];
+    if(c.flip === 'yes') tags.push('Flips');
+    if(c.sub === 'yes') tags.push('Subdivides');
+    var ppa = c.ppa == null ? '—' : '$' + Math.round(c.ppa).toLocaleString() + (c.ppaN < 3 ? ' <span class="muted">(' + c.ppaN + ' sale' + (c.ppaN === 1 ? '' : 's') + ')</span>' : '');
+    return '<b class="nm">' + c.n + ' County</b>' +
+      (tags.length ? '<div class="tags">Marketing: ' + tags.join(' + ') + '</div>' : '<div class="muted">Not marketing</div>') +
+      '<table>' +
+      '<tr><td>Sold, ' + D.win + ' mo</td><td class="v">' + num(c.sold) + '</td></tr>' +
+      '<tr><td>For sale</td><td class="v">' + num(c.active) + '</td></tr>' +
+      '<tr><td>Absorption, ' + D.win + ' mo</td><td class="v">' + abs(c.abs) + '</td></tr>' +
+      '<tr><td>$/ac, 5–10 ac</td><td class="v">' + ppa + '</td></tr>' +
+      '<tr><td>Median days on mkt</td><td class="v">' + num(c.dom) + '</td></tr>' +
+      '</table>' +
+      '<div class="muted">' + (c.at ? 'Landportal data as of ' + c.at : 'Not refreshed from Landportal yet') + '</div>';
+  }
+  function style(c){
+    var mk = c && (c.flip === 'yes' || c.sub === 'yes');
+    var meet = c && c.meets === true;
+    return {
+      color: meet ? '#1b5e20' : mk ? '#3f8f3a' : '#8a948c',
+      weight: meet ? 2.2 : mk ? 1.2 : 0.7,
+      fillColor: mk ? '#8dd684' : '#ffffff',
+      fillOpacity: mk ? 0.5 : 0.04,
+    };
+  }
+  fetch('${libs.counties}').then(function(r){ if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function(topo){
+    var all = topojson.feature(topo, topo.objects.counties).features;
+    var feats = all.filter(function(f){ return String(f.id).slice(0, 2) === D.fp; });
+    var stateGeom = topo.objects.states.geometries.filter(function(g){ return g.id === D.fp; });
+    var outline = L.geoJSON(topojson.feature(topo, {type: 'GeometryCollection', geometries: stateGeom}), {
+      style: {color: '#2b3a2e', weight: 2.2, fill: false}, interactive: false,
+    }).addTo(map);
+    var nameLayer = L.layerGroup();
+    var layer = L.geoJSON({type: 'FeatureCollection', features: feats}, {
+      style: function(f){ return style(byF[f.id]); },
+      onEachFeature: function(f, lyr){
+        var c = byF[f.id] || {f: f.id, n: f.properties.name};
+        lyr.bindTooltip(tip(c), {sticky: true, className: 'ct', direction: 'top', offset: [0, -8]});
+        lyr.on('mouseover', function(){ lyr.setStyle({weight: 3, color: '#14361a'}); lyr.bringToFront(); });
+        lyr.on('mouseout', function(){ layer.resetStyle(lyr); });
+        nameLayer.addLayer(L.tooltip({permanent: true, direction: 'center', className: 'cname', interactive: false})
+          .setLatLng(lyr.getBounds().getCenter()).setContent(c.n));
+      },
+    }).addTo(map);
+    outline.bringToFront();
+    map.fitBounds(outline.getBounds(), {padding: [20, 20]});
+    document.getElementById('names').addEventListener('change', function(e){
+      if(e.target.checked) nameLayer.addTo(map); else map.removeLayer(nameLayer);
+    });
+  }).catch(function(e){ fail('County shapes could not load (' + e.message + '). Check your internet connection and reopen the map.'); });
+})();
+<\/script>
+</body></html>`;
 }
 function openMkSetup(){
   showModal(`<div class="modal" style="max-width:500px">
