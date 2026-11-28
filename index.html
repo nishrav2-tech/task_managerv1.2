@@ -145,6 +145,8 @@ input,select,textarea{font:inherit;color:inherit}
 .mk-yn button.on.yes{background:var(--success-soft);color:var(--success-ink);font-weight:600}
 .mk-yn button.on.no{background:var(--danger-soft);color:var(--danger);font-weight:600}
 .mk-abs{display:flex;flex-direction:column;align-items:flex-end;gap:3px}
+.mk-thin{opacity:.55}
+.mk-county-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 12px;font-size:13px}
 .mk-abs i{display:block;height:3px;border-radius:2px;background:var(--accent);opacity:.55;align-self:flex-end;max-width:72px}
 .mk-foot{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px;font-size:12.5px}
 .mk-others{margin:18px 0 12px}
@@ -3965,10 +3967,10 @@ const MK_WINDOWS = [['1','1 month'],['6','6 months'],['12','12 months']];
 const mkRangeLabel = ([lo, hi]) => hi === Infinity ? `${lo}+ ac` : `${lo}–${hi} ac`;
 const mkRangeKey = ([lo, hi]) => `${lo}-${hi === Infinity ? 'inf' : hi}`;
 
-const MK = {states:null, counties:{}, loading:false, error:null, refresh:{}, ppa:{}, ppaBusy:{}, ppaFull:{}};
+const MK = {states:null, counties:{}, loading:false, error:null, refresh:{}, ppa:{}, ppaBusy:{}, ppaFull:{}, cBusy:{}};
 // Columns loaded up front. ppa (the $/acre breakdown) is fetched per county
 // only when its row is opened, so the tab stays light.
-const MK_COLS = 'fips,state_fp,flip,subdivide,notes,notes_flip,notes_sub,sold_1m,sold_6m,sold_12m,active_listings,bins,stats_at,updated_at,ppa_at,ppa_sum';
+const MK_COLS = 'fips,state_fp,flip,subdivide,notes,notes_flip,notes_sub,sold_1m,sold_6m,sold_12m,active_listings,bins,stats_at,updated_at,ppa_at,ppa_sum,ppa_5_10,ppa_5_10_n,dom_days,stale_cutoff_days,fresh_share';
 
 async function loadMarkets(){
   if(MK.loading) return;
@@ -4107,6 +4109,18 @@ function mkMeets(m){
 const mkMarketing = r => !!r && (r.flip === 'yes' || r.subdivide === 'yes');
 const mkFmtAbs = v => v == null ? '—' : v === Infinity ? 'all sold' : (v >= 100 ? v.toFixed(0) : v.toFixed(1)) + '%';
 const mkNum = v => v == null ? '—' : Number(v).toLocaleString();
+// Headline stats from market-refresh (2026-11-28): median sold $/acre for 5 to
+// 10 acre land over 12 months, and median days on market of land for sale now.
+const MK_PPA510_MIN_N = 3;
+function mkFmtPpa510(r){
+  if(!r || r.ppa_5_10 == null) return '<span class="debt-muted" title="No 5–10 acre sales with a price in the last 12 months, or not refreshed since this stat was added">—</span>';
+  const n = r.ppa_5_10_n || 0;
+  const v = '$' + Math.round(r.ppa_5_10).toLocaleString();
+  const tip = `Median sold $/acre, 5–10 acre land, last 12 months, from ${n} sale${n===1?'':'s'}`;
+  return n < MK_PPA510_MIN_N ? `<span class="mk-thin" title="${tip}. Thin sample.">${v}</span>` : `<span title="${tip}">${v}</span>`;
+}
+const mkFmtDom = r => !r || r.dom_days == null ? '—'
+  : `<span title="Median days on market of land for sale now">${r.dom_days > 1095 ? '1,095+' : Number(r.dom_days).toLocaleString()}</span>`;
 
 function mkTotals(fp, mask){
   const rows = mkCounties(fp).map(c => MK.counties[c.fips]).filter(Boolean);
@@ -4164,7 +4178,8 @@ function renderMarkets(){
     </details>`;
   return head + addBar + renderMkControls() + err + `<div class="mk-section-label">Modeling in</div>` + trackedHtml + otherHtml + `
     <p class="debt-source"><i class="ti ti-info-circle"></i> Landportal MLS listings with property type Land. Absorption is sales in the chosen window as a share of today’s listings:
-      sold ÷ for sale. Acreage uses each parcel’s lot size; a listing with no lot size on record counts in the all-acreage totals only.</p>`;
+      sold ÷ for sale. Acreage uses each parcel’s lot size; a listing with no lot size on record counts in the all-acreage totals only.
+      $/ac, 5–10 ac is the median sold price per acre of 5 to 10 acre land over the last 12 months (faded when under 3 sales). Median days on mkt is the median age of today’s land listings: half have been listed for fewer days, half for more. It is a median, not an average, so a few very old listings don’t skew it.</p>`;
 }
 
 /* ---- County search ----------------------------------------------------------
@@ -4383,12 +4398,14 @@ function renderMkCounties(fp, tracked){
     abs: desc(c => c.m.abs === Infinity ? 1e9 : c.m.abs),
     sold: desc(c => c.m.sold),
     active: desc(c => c.m.active),
+    ppa: desc(c => c.r && c.r.ppa_5_10),
+    dom: (a, b) => ((a.r && a.r.dom_days != null ? a.r.dom_days : 1e9) - (b.r && b.r.dom_days != null ? b.r.dom_days : 1e9)) || byName(a, b),
   };
   list.sort(sorters[sort] || sorters.marketing);
 
   const chip = (k, label) => `<button class="seg-btn ${filter===k?'active':''}" onclick="setMkFilter('${fp}','${k}')">${label} <span class="seg-count">${counts[k]}</span></button>`;
   const sortSel = `<select class="form-select mk-sort" onchange="setMkSort('${fp}', this.value)" aria-label="Sort counties">
-      ${[['marketing','Marketing first'],['name','A to Z'],['abs','Absorption, high to low'],['sold','Sold, high to low'],['active','For sale, high to low']]
+      ${[['marketing','Marketing first'],['name','A to Z'],['abs','Absorption, high to low'],['sold','Sold, high to low'],['active','For sale, high to low'],['ppa','$/ac 5–10 ac, high to low'],['dom','Median days on market, fastest first']]
         .map(([k,l]) => `<option value="${k}" ${sort===k?'selected':''}>${l}</option>`).join('')}
     </select>`;
   const yn = (c, field) => {
@@ -4401,7 +4418,7 @@ function renderMkCounties(fp, tracked){
   let dividerDone = sort !== 'marketing' || !list.some(c => mkMarketing(c.r));
   const rows = list.map(c => {
     let pre = '';
-    if(!dividerDone && !mkMarketing(c.r)){ dividerDone = true; pre = `<tr class="mk-divider"><td colspan="8">Not marketing</td></tr>`; }
+    if(!dividerDone && !mkMarketing(c.r)){ dividerDone = true; pre = `<tr class="mk-divider"><td colspan="10">Not marketing</td></tr>`; }
     const r = c.r, m = c.m;
     // Bar scale: a 25%-a-month pace fills it, whatever the window.
     const full = 25 * +ui.win;
@@ -4416,9 +4433,11 @@ function renderMkCounties(fp, tracked){
       <td class="num">${mkNum(m.sold)}</td>
       <td class="num">${mkNum(m.active)}</td>
       <td class="num"><div class="mk-abs"><span>${mkFmtAbs(m.abs)}</span>${barW ? `<i style="width:${barW.toFixed(0)}%"></i>` : ''}</div></td>
+      <td class="num">${mkFmtPpa510(r)}</td>
+      <td class="num">${mkFmtDom(r)}</td>
       <td class="mk-spark-cell" onclick="toggleMkCounty('${c.fips}')" title="Median $/acre by lot size, smallest to largest. Open the county for figures.">${renderMkPpaSpark(r)}</td>
       <td class="mk-meets">${c.meets ? '<i class="ti ti-target-arrow" title="Meets your target criteria"></i>' : ''}</td>
-    </tr>${open ? `<tr class="mk-detail" data-detail="${escape(c.name.toLowerCase())}"><td colspan="8">${renderMkCountyDetail(c)}</td></tr>` : ''}`;
+    </tr>${open ? `<tr class="mk-detail" data-detail="${escape(c.name.toLowerCase())}"><td colspan="10">${renderMkCountyDetail(c)}</td></tr>` : ''}`;
   }).join('');
   const t = mkTotals(fp, mask);
   const rf = MK.refresh[fp];
@@ -4433,9 +4452,9 @@ function renderMkCounties(fp, tracked){
       ${sortSel}
     </div>
     <div class="mk-scroll"><table class="debt-table mk-table">
-      <colgroup><col style="width:25%"><col style="width:13%"><col style="width:13%"><col style="width:11%"><col style="width:10%"><col style="width:14%"><col style="width:110px"><col style="width:36px"></colgroup>
-      <thead><tr><th>County</th><th>Flips</th><th>Subdivides</th><th class="num">Sold, ${ui.win} mo</th><th class="num">For sale</th><th class="num">Absorption, ${ui.win} mo</th><th class="mk-spark-h">$/ac by size</th><th></th></tr></thead>
-      <tbody>${rows || `<tr><td colspan="8" class="debt-muted">No counties match.</td></tr>`}</tbody>
+      <colgroup><col style="width:20%"><col style="width:10%"><col style="width:10%"><col style="width:9%"><col style="width:8%"><col style="width:11%"><col style="width:10%"><col style="width:8%"><col style="width:110px"><col style="width:36px"></colgroup>
+      <thead><tr><th>County</th><th>Flips</th><th>Subdivides</th><th class="num">Sold, ${ui.win} mo</th><th class="num">For sale</th><th class="num">Absorption, ${ui.win} mo</th><th class="num" title="Median sold $/acre, 5–10 acre land, last 12 months">$/ac, 5–10 ac</th><th class="num" title="Median age of the land listings for sale now, in days. Median, not average, so a few very old listings don't skew it.">Median days on mkt</th><th class="mk-spark-h">$/ac by size</th><th></th></tr></thead>
+      <tbody>${rows || `<tr><td colspan="10" class="debt-muted">No counties match.</td></tr>`}</tbody>
     </table></div>
     <div class="mk-foot">
       <span class="debt-muted">${rf && rf.error ? `<span style="color:var(--danger)">${escape(rf.error)}</span>` : asOf}</span>
@@ -4489,6 +4508,26 @@ async function refreshMkState(fp, onlyMarketing){
   app.render();
 }
 function cancelMkRefresh(fp){ if(MK.refresh[fp]) MK.refresh[fp].cancel = true; }
+// Refresh one county from inside its open row (2026-11-28).
+async function refreshMkCounty(fips){
+  const sb = StorageAdapter.supabase;
+  if(!sb) return toast('Not connected', 'err');
+  if(MK.cBusy[fips]) return;
+  MK.cBusy[fips] = true;
+  app.render();
+  try{
+    const {data, error} = await sb.functions.invoke('market-refresh', {body:{fips}});
+    if(error) throw error;
+    if(data && data.code === 'not_configured'){ openMkSetup(); throw new Error('Landportal is not connected'); }
+    if(!data || !data.ok) throw new Error((data && data.error) || 'Refresh failed');
+    MK.counties[fips] = {...(MK.counties[fips] || {}), ...data.row};
+    toast(`${mkCountyName(fips).split(',')[0]} refreshed`);
+  }catch(e){
+    toast('Could not refresh: ' + (e.message || e), 'err');
+  }
+  delete MK.cBusy[fips];
+  app.render();
+}
 async function refreshMkStates(){
   const fps = (MK.states || []).map(s => s.state_fp).filter(fp => MK_STATE_BY[fp]);
   for(const fp of fps){
@@ -4864,21 +4903,30 @@ function renderMkCalc(c){
   return `<div class="mkc"><div class="mk-ctl-label">Subdivide calculator</div>${inputs}${body}</div>`;
 }
 
-/* ---- Market velocity estimation (2026-11-24) -------------------------------
-   Type a parcel size and get how fast comparable land moves in this county.
-   Uses the county's acreage bins (sold last 1, 6 and 12 months, and for sale
-   now) over every bin that overlaps the parcel size +/- the chosen spread.
+/* ---- Expected time to sell (2026-11-24, rebuilt 2026-11-28) ----------------
+   Type a parcel size and get one number: how long a well-priced parcel that
+   size should take to sell in this county.
 
-     sold per month     = sold in the window / months in the window
-     months of supply   = (for sale now + 1) / sold per month
-     absorption / month = sold per month / for sale now
+     band          = parcel acres +/- the chosen spread (e.g. 10 ac +/-50% = 5-15)
+     for sale      = listings in the band, now
+     sold 12 mo    = sales in the band, last 12 months
+       Acreage buckets that only partly overlap the band count for the part
+       that overlaps (a 7.5-10 bucket is half inside 7.5-8.75), so the band
+       is exactly what you asked for.
+     fresh share   = share of the county's listings younger than its stale
+                     cutoff (market-refresh: the age where listings start
+                     piling up above the young-listing curve, kept between
+                     90 days and 2x the median listing age)
+     competing     = for sale x fresh share   (stuck, overpriced listings
+                     left out; never under 1, your own parcel)
+     sales / month = sold 12 mo / 12
+     expected time = competing / sales per month          (Little's Law)
 
-   The +1 counts the parcel being priced as one more listing in the queue.
-   The estimate is a range: the fastest and slowest of the 1, 6 and 12 month
-   paces, with the 12 month pace as the steadiest single number. It is how long
-   the current supply takes to clear at recent speed, not a promise for one
-   listing, and it assumes a normal, market-priced listing. */
+   It assumes a well-priced listing: the stale ones don't compete for the
+   buyers who are actually buying. */
 const MK_VEL_SPREAD = [['0.25','Very close (±25%)'],['0.5','Similar size (±50%)'],['1','Wide (±100%)']];
+// Width given to the open-ended top bucket (250+ ac) when pro-rating.
+const MK_TOP_BIN_HI = 500;
 function mkVelCfg(fips){
   const ui = mkUi();
   ui.vel = ui.vel || {};
@@ -4893,33 +4941,27 @@ function setMkVel(fips){
   app.render();
 }
 const mkVelKey = (e, fips) => { if(e.key === 'Enter'){ e.preventDefault(); setMkVel(fips); } };
-// Pure maths so it can be checked on its own: bins is {a, s1, s6, s12}.
-function mkVelocity(bins, acres, spread){
+// Pure maths so it can be checked on its own: bins is {a, s12}, freshShare 0..1 or null.
+function mkVelocity(bins, acres, spread, freshShare){
   if(!bins || !Array.isArray(bins.a) || !(acres > 0)) return null;
-  const bandLo = acres * (1 - spread), bandHi = acres * (1 + spread);
-  const idx = [];
-  MK_EDGES.forEach((lo, i) => {
-    const hi = i + 1 < MK_EDGES.length ? MK_EDGES[i + 1] : Infinity;
-    if(lo < bandHi && hi > bandLo) idx.push(i);
+  const bandLo = Math.max(0, acres * (1 - spread)), bandHi = acres * (1 + spread);
+  const w = MK_EDGES.map((lo, i) => {
+    const hi = i + 1 < MK_EDGES.length ? MK_EDGES[i + 1] : Math.max(MK_TOP_BIN_HI, lo * 2);
+    const ov = Math.min(hi, bandHi) - Math.max(lo, bandLo);
+    return ov > 0 ? ov / (hi - lo) : 0;
   });
-  if(!idx.length) return null;
-  const sum = arr => (arr || []).reduce((t, v, i) => t + (idx.includes(i) ? (v || 0) : 0), 0);
-  const active = sum(bins.a);
-  const lo = MK_EDGES[idx[0]], last = idx[idx.length - 1];
-  const hi = last + 1 < MK_EDGES.length ? MK_EDGES[last + 1] : Infinity;
-  const wins = [[1, sum(bins.s1)], [6, sum(bins.s6)], [12, sum(bins.s12)]].map(([m, sold]) => {
-    const rate = sold / m;
-    return {m, sold, rate, supply: rate > 0 ? (active + 1) / rate : null, absorb: rate > 0 && active ? rate / active * 100 : null};
-  });
-  const sup = wins.map(w => w.supply).filter(v => v != null);
-  const w12 = wins[2];
+  if(!w.some(x => x > 0)) return null;
+  const sum = arr => (arr || []).reduce((t, v, i) => t + (v || 0) * w[i], 0);
+  const active = sum(bins.a), sold12 = sum(bins.s12);
+  const hasFresh = freshShare != null && freshShare > 0;
+  const fs = hasFresh ? Math.min(1, freshShare) : 1;
+  const competing = Math.max(1, active * fs);
+  const rate = sold12 / 12;
+  const months = rate > 0 ? competing / rate : null;
   return {
-    lo, hi, active, wins,
-    low: sup.length ? Math.min(...sup) : null,
-    high: sup.length ? Math.max(...sup) : null,
-    steady: w12.supply,
-    sold12: w12.sold,
-    confidence: w12.sold >= 15 ? 'Good' : w12.sold >= 5 ? 'Moderate' : 'Thin',
+    bandLo, bandHi, active, sold12, rate, fs, hasFresh, competing, months,
+    days: months == null ? null : Math.round(months * 30.4),
+    confidence: sold12 >= 15 ? 'Good' : sold12 >= 5 ? 'Moderate' : 'Thin',
   };
 }
 function renderMkVelocity(c){
@@ -4930,40 +4972,45 @@ function renderMkVelocity(c){
         <select class="form-input" id="mkv-sp-${fips}" style="width:170px" onchange="setMkVel('${fips}')">${MK_VEL_SPREAD.map(([v, l]) => `<option value="${v}" ${cfg.spread===v?'selected':''}>${l}</option>`).join('')}</select></label>
       <button class="btn btn-sm btn-primary" onclick="setMkVel('${fips}')"><i class="ti ti-gauge"></i> Estimate</button>
     </div>`;
+  const n1 = v => (Math.round(v * 10) / 10).toLocaleString();
+  const ac = v => (Math.round(v * 100) / 100).toString();
   let body = '';
   if(!r.bins || !r.bins.a){
-    body = `<p class="debt-muted mkc-note">This county has no acreage data yet. Refresh it from Landportal (state header) to see sold and for-sale counts by lot size.</p>`;
+    body = `<p class="debt-muted mkc-note">This county has no acreage data yet. Refresh it from Landportal to see sold and for-sale counts by lot size.</p>`;
   }else if(cfg.acres === ''){
-    body = `<p class="debt-muted mkc-note">Enter a parcel size to see how fast similar land sells here.</p>`;
+    body = `<p class="debt-muted mkc-note">Enter a parcel size to see how long a well-priced parcel that size should take to sell here.</p>`;
   }else{
-    const v = mkVelocity(r.bins, +cfg.acres, +cfg.spread);
+    const v = mkVelocity(r.bins, +cfg.acres, +cfg.spread, r.fresh_share);
     if(!v){
       body = `<p class="debt-muted mkc-note">No data for that size.</p>`;
     }else{
-      const range = v.low == null ? 'No sales' : mkMo(v.low) === mkMo(v.high) ? `${mkMo(v.low)} mo` : `${mkMo(v.low)} – ${mkMo(v.high)} mo`;
-      const confTxt = v.confidence === 'Thin' ? `Thin data: only ${v.sold12} comparable sale${v.sold12===1?'':'s'} in 12 months, treat this loosely or widen the size range.`
-        : v.confidence === 'Moderate' ? `${v.sold12} comparable sales in 12 months.` : `${v.sold12} comparable sales in 12 months, a solid sample.`;
-      const sizeLbl = `${v.lo}${v.hi === Infinity ? '+' : '–' + v.hi} ac`;
-      const rows = v.wins.map(w => `<tr>
-          <td>Last ${w.m} month${w.m===1?'':'s'}</td>
-          <td class="num">${w.sold}</td>
-          <td class="num">${w.rate ? (Math.round(w.rate * 10) / 10) : 0}</td>
-          <td class="num">${w.supply != null ? mkMo(w.supply) + ' mo' : '—'}</td>
-          <td class="num">${w.absorb != null ? w.absorb.toFixed(1) + '%' : '—'}</td>
-        </tr>`).join('');
+      const band = `${ac(v.bandLo)}–${ac(v.bandHi)} ac`;
+      const cut = r.stale_cutoff_days;
+      const freshLbl = v.hasFresh ? `listed under ${cut} days (${Math.round(v.fs * 100)}% of county listings)` : 'not refreshed since this was added, so every listing counts';
+      const timeTxt = v.months == null ? 'No sales' : `${mkMo(v.months)} mo`;
+      const confTxt = v.confidence === 'Thin' ? `Thin data: about ${n1(v.sold12)} comparable sales in 12 months, so treat this loosely or widen the size range.`
+        : v.confidence === 'Moderate' ? `About ${n1(v.sold12)} comparable sales in 12 months.` : `About ${n1(v.sold12)} comparable sales in 12 months, a solid sample.`;
       body = `<div class="mkc-summary">
-          <div><span>Expected time to sell</span><b>${range}</b><small>${v.steady != null ? `Steadiest (12 mo pace): about ${mkMo(v.steady)} mo` : 'No comparable sales in 12 months'}</small></div>
-          <div><span>For sale now</span><b>${mkNum(v.active)}</b><small>${sizeLbl} listings in this county</small></div>
-          <div><span>Sold, last 12 months</span><b>${mkNum(v.sold12)}</b><small>${v.confidence} confidence</small></div>
+          <div><span>Expected time to sell</span><b>${timeTxt}</b><small>${v.days != null ? `About ${v.days.toLocaleString()} days for a well-priced ${cfg.acres} ac parcel` : 'No comparable sales in 12 months'}</small></div>
+          <div><span>Competing listings</span><b>${n1(v.competing)}</b><small>of ${n1(v.active)} for sale at ${band}; the rest are stale</small></div>
+          <div><span>Sales per month</span><b>${n1(v.rate)}</b><small>${n1(v.sold12)} sold in 12 months · ${v.confidence} confidence</small></div>
         </div>
         <div class="debt-table-wrap"><table class="debt-table">
-          <thead><tr><th>Window</th><th class="num">Sold</th><th class="num">Sold per month</th><th class="num">Months to clear supply</th><th class="num">Absorption / month</th></tr></thead>
-          <tbody>${rows}</tbody>
+          <thead><tr><th>Step</th><th class="num">Value</th></tr></thead>
+          <tbody>
+            <tr><td>For sale now, ${band}</td><td class="num">${n1(v.active)}</td></tr>
+            <tr><td>Fresh share: ${freshLbl}</td><td class="num">× ${Math.round(v.fs * 100)}%</td></tr>
+            <tr><td>Competing listings</td><td class="num">${n1(v.competing)}</td></tr>
+            <tr><td>Sold last 12 months, ${band}, ÷ 12</td><td class="num">${n1(v.rate)} / mo</td></tr>
+            <tr><td><b>Expected time to sell</b> = competing ÷ sales per month</td><td class="num"><b>${timeTxt}</b></td></tr>
+          </tbody>
         </table></div>
-        <p class="debt-muted mkc-note">${confTxt} Comparing against ${sizeLbl} (your ${cfg.acres} ac ±${Math.round(cfg.spread * 100)}%, rounded out to Landportal's size bands). Months to clear supply = (for sale + 1) ÷ sold per month. It shows how long today's listings take to sell at recent speed, for a normally priced listing.</p>`;
+        <p class="debt-muted mkc-note">${confTxt} Size buckets that only partly overlap ${band} count for the part inside it.
+          Stale listings (older than this county's cutoff of ${cut != null ? cut + ' days' : 'n/a'}, where old listings start piling up beyond the normal pace, kept between 90 days and 2× the median listing age) are left out because they aren't competing for today's buyers.
+          Assumes a well-priced listing.</p>`;
     }
   }
-  return `<div class="mkc"><div class="mk-ctl-label">Market velocity estimation</div>${inputs}${body}</div>`;
+  return `<div class="mkc"><div class="mk-ctl-label">Expected time to sell</div>${inputs}${body}</div>`;
 }
 
 function renderMkCountyDetail(c){
@@ -4985,7 +5032,14 @@ function renderMkCountyDetail(c){
         Pulled ${new Date(r.ppa_at).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'})}.
         <button class="btn-link" onclick="pullMkPpa('${c.fips}')">Pull again</button></div>`;
   }
-  return `<div class="mk-detail-grid">
+  const cb = MK.cBusy[c.fips];
+  const asOf = r.stats_at ? `Landportal data as of ${new Date(r.stats_at).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'})}` : 'No Landportal data for this county yet';
+  const refreshBar = `<div class="mk-county-bar">
+      <span class="debt-muted">${asOf}</span>
+      <button class="btn btn-sm" onclick="refreshMkCounty('${c.fips}')" ${cb ? 'disabled' : ''}>
+        <i class="ti ${cb ? 'ti-loader-2 spin' : 'ti-refresh'}"></i> ${cb ? 'Refreshing…' : 'Refresh this county'}</button>
+    </div>`;
+  return refreshBar + `<div class="mk-detail-grid">
     <div class="mk-detail-notes">
       ${MK_NOTE_KINDS.filter(([k]) => k !== 'notes').map(([k, label]) => `<div class="mk-note-block">
         <div class="mk-ctl-label">${label}</div>
