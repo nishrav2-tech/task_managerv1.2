@@ -177,6 +177,16 @@ input,select,textarea{font:inherit;color:inherit}
 .mk-crit label{display:inline-flex;align-items:center;gap:6px}
 .mk-crit .form-input{width:76px;padding:4px 8px;font-size:12.5px}
 .mk-ctl-top{align-items:flex-start}
+.mk-crit-toggle{all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:4px;width:140px;flex:none;font-size:11px;font-weight:600;color:var(--ink-3);text-transform:uppercase;letter-spacing:.06em}
+.mk-crit-toggle:hover{color:var(--ink)}
+.mk-crit-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
+.mk-crit-toggle .mk-chev{font-size:14px;transition:transform .15s}
+.mk-crit-toggle .mk-chev.open{transform:rotate(90deg)}
+.mk-ctl-top .mk-crit-toggle{padding-top:26px}
+.mk-crit-summary{all:unset;cursor:pointer;font-size:12.5px;color:var(--ink-3)}
+.mk-crit-summary:hover{color:var(--ink-2);text-decoration:underline}
+.mk-crit-summary-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12.5px}
+.mk-crit-chip{padding:3px 10px;border-radius:999px;background:var(--accent-soft,#e3f0df);color:var(--ink-2);border:1px solid var(--border)}
 .mk-ctl-top .mk-ctl-label{padding-top:26px}
 .mk-crit-grid{display:grid;grid-template-columns:170px 116px 18px 116px;gap:6px 8px;align-items:center}
 .mk-crit-h{font-size:11px;font-weight:600;color:var(--ink-3);text-transform:uppercase;letter-spacing:.06em;padding-left:2px}
@@ -4031,7 +4041,8 @@ function mkUi(){
       filter: {}, sort: {}, customLo: '5', customHi: '20',
       // Search state lives here, not just in the input boxes, so a background
       // repaint (e.g. a refresh finishing a county) can't wipe it (2026-11-28).
-      searchSt: get('mkSt', ''),   // show only this state ('' = all)
+      searchSt: get('mkSt', ''),
+      critOpen: !!get('mkCritOpen', false),   // show only this state ('' = all)
       findQ: '', findOpen: false, findI: 0,
       pick: [],                    // counties pulled up by a comma search
       q: {},                       // per-state "Find a county" text
@@ -4408,9 +4419,22 @@ function renderMkControls(){
       ${renderMkAcreDropdown()}
     </div>
     ${noBins ? `<p class="mk-warn"><i class="ti ti-info-circle"></i> Counties that haven’t been refreshed from Landportal yet have no acreage breakdown, so they show a dash until you press Refresh.</p>` : ''}
-    <div class="mk-ctl-row mk-ctl-top">
-      <div class="mk-ctl-label">Target criteria</div>
-      <div class="mk-crit">
+    <div class="mk-ctl-row ${ui.critOpen ? 'mk-ctl-top' : ''}">
+      <button type="button" class="mk-ctl-label mk-crit-toggle" onclick="toggleMkCrit()" aria-expanded="${!!ui.critOpen}">
+        <i class="ti ti-chevron-right mk-chev ${ui.critOpen ? 'open' : ''}"></i> Target criteria</button>
+      ${ui.critOpen ? '' : (() => {
+        const on = MK_CRIT.filter(([k]) => c['min' + k] != null || c['max' + k] != null);
+        if(!on.length) return `<button type="button" class="mk-crit-summary" onclick="toggleMkCrit()">None set · open to filter counties by sold, for sale, absorption, $/ac and days on market</button>`;
+        const fmt = (k, unit, v) => unit === '$' ? '$' + Number(v).toLocaleString() : Number(v).toLocaleString() + (unit === '%' ? '%' : unit ? ' ' + unit : '');
+        const chips = on.map(([k, f, label, unit]) => {
+          const lo = c['min' + k], hi = c['max' + k];
+          const rng = lo != null && hi != null ? `${fmt(k, unit, lo)}–${fmt(k, unit, hi)}` : lo != null ? `≥ ${fmt(k, unit, lo)}` : `≤ ${fmt(k, unit, hi)}`;
+          return `<span class="mk-crit-chip">${label(ui.win)} ${rng}</span>`;
+        }).join('');
+        return `<div class="mk-crit-summary-row">${chips}<span class="mk-crit-count">${mkCritMatches()} counties match</span>
+          <button class="btn btn-sm" onclick="clearMkCrit()">Clear</button></div>`;
+      })()}
+      ${ui.critOpen ? `<div class="mk-crit">
         <div class="mk-crit-grid">
           <span></span><span class="mk-crit-h">Min</span><span></span><span class="mk-crit-h">Max</span>
           ${MK_CRIT.map(([k, f, label, unit]) => {
@@ -4423,10 +4447,12 @@ function renderMkControls(){
             ${critOn ? `<button class="btn btn-sm" onclick="clearMkCrit()">Clear</button><span class="mk-crit-count">${mkCritMatches()} counties match</span>` : ''}
           </div>
         </div>
-      </div>
+      </div>` : ''}
     </div>
   </div>`;
 }
+// Target criteria opens and closes; remembered on this device (2026-11-28).
+function toggleMkCrit(){ const ui = mkUi(); ui.critOpen = !ui.critOpen; mkSave('mkCritOpen', ui.critOpen); app.render(); }
 
 function mkCritMatches(){
   const mask = mkBinMask();
