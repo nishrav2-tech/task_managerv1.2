@@ -176,6 +176,9 @@ input,select,textarea{font:inherit;color:inherit}
 .mk-crit{display:flex;gap:14px;flex-wrap:wrap;align-items:center;font-size:12.5px;color:var(--ink-2)}
 .mk-crit label{display:inline-flex;align-items:center;gap:6px}
 .mk-crit .form-input{width:76px;padding:4px 8px;font-size:12.5px}
+.mk-crit-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:6px 18px;width:100%}
+.mk-crit-row{display:flex;align-items:center;gap:6px}
+.mk-crit-name{min-width:132px;color:var(--ink-2)}
 .mk-warn{margin:0;font-size:12px;color:var(--warn-ink);background:var(--warn-soft);padding:6px 10px;border-radius:var(--r-sm)}
 .mk-cname{all:unset;cursor:pointer;font-weight:600;color:var(--ink)}
 .mk-cname:hover{text-decoration:underline;text-underline-offset:3px}
@@ -4056,9 +4059,10 @@ function clearMkCrit(){ const ui = mkUi(); ui.crit = {}; ui.filter = {}; mkSave(
 function applyMkCrit(){
   const ui = mkUi();
   const num = id => { const el = document.getElementById(id); const n = el && el.value !== '' ? parseFloat(el.value) : null; return Number.isFinite(n) ? n : null; };
-  ui.crit = {minAbs: num('mk-c-abs'), minSold: num('mk-c-sold')};
+  ui.crit = {};
+  MK_CRIT.forEach(([k]) => { ['min', 'max'].forEach(b => { const v = num(`mk-c-${b}${k}`); if(v != null) ui.crit[b + k] = v; }); });
   mkSave('mkCrit', ui.crit);
-  const on = ui.crit.minAbs != null || ui.crit.minSold != null;
+  const on = mkCritOn(ui.crit);
   ui.filter = {};
   if(on){
     const fps = (MK.states || []).map(s => s.state_fp).filter(fp => MK_STATE_BY[fp]);
@@ -4096,14 +4100,31 @@ function mkMetrics(r, mask){
   return {
     sold, active,
     abs: sold != null && active ? sold / active * 100 : (sold > 0 && active === 0 ? Infinity : null),
+    ppa: r && r.ppa_5_10 != null ? r.ppa_5_10 : null,
+    dom: r && r.dom_days != null ? r.dom_days : null,
   };
 }
+// Target criteria (2026-11-28): a min and a max for every stat in the table.
+// Keys are min<Key>/max<Key>; minAbs and minSold keep their original names so
+// saved criteria carry over. A county with no value for a filtered stat fails.
+const MK_CRIT = [
+  ['Sold', 'sold', w => `Sold (${w} mo)`, ''],
+  ['Active', 'active', () => 'For sale', ''],
+  ['Abs', 'abs', w => `Absorption (${w} mo)`, '%'],
+  ['Ppa', 'ppa', () => '$/ac, 5–10 ac', '$'],
+  ['Dom', 'dom', () => 'Median days on mkt', 'days'],
+];
+const mkCritOn = c => !!c && MK_CRIT.some(([k]) => c['min' + k] != null || c['max' + k] != null);
 function mkMeets(m){
   const c = mkUi().crit;
-  const any = c.minAbs != null || c.minSold != null;
-  if(!any) return null;
-  if(c.minAbs != null && !(m.abs != null && m.abs >= c.minAbs)) return false;
-  if(c.minSold != null && !(m.sold != null && m.sold >= c.minSold)) return false;
+  if(!mkCritOn(c)) return null;
+  for(const [k, f] of MK_CRIT){
+    const lo = c['min' + k], hi = c['max' + k], v = m[f];
+    if(lo == null && hi == null) continue;
+    if(v == null) return false;
+    if(lo != null && !(v >= lo)) return false;
+    if(hi != null && !(v <= hi)) return false;
+  }
   return true;
 }
 const mkMarketing = r => !!r && (r.flip === 'yes' || r.subdivide === 'yes');
@@ -4259,7 +4280,7 @@ function renderMkControls(){
   const mask = mkBinMask();
   const winBtns = MK_WINDOWS.map(([k, l]) => `<button class="seg-btn ${ui.win===k?'active':''}" onclick="setMkWin('${k}')">${l}</button>`).join('');
   const c = ui.crit || {};
-  const critOn = c.minAbs != null || c.minSold != null;
+  const critOn = mkCritOn(c);
   const noBins = mask && Object.values(MK.counties).some(r => r.sold_12m != null && !r.bins);
   return `<div class="card mk-controls">
     <div class="mk-ctl-row">
@@ -4274,8 +4295,11 @@ function renderMkControls(){
     <div class="mk-ctl-row">
       <div class="mk-ctl-label">Target criteria</div>
       <div class="mk-crit">
-        <label>Absorption (${ui.win} mo) at least <input class="form-input" id="mk-c-abs" type="number" step="1" min="0" value="${c.minAbs ?? ''}" placeholder="any" onkeydown="mkCritKey(event)"> %</label>
-        <label>Sold (${ui.win} mo) at least <input class="form-input" id="mk-c-sold" type="number" step="1" min="0" value="${c.minSold ?? ''}" placeholder="any" onkeydown="mkCritKey(event)"></label>
+        <div class="mk-crit-grid">${MK_CRIT.map(([k, f, label, unit]) => {
+          const box = b => `<input class="form-input" id="mk-c-${b}${k}" type="number" step="${k === 'Ppa' ? 500 : 1}" min="0" value="${c[b + k] ?? ''}" placeholder="${b}" aria-label="${label(ui.win)} ${b}imum" onkeydown="mkCritKey(event)">`;
+          const pre = unit === '$' ? '$' : '', post = unit && unit !== '$' ? ` ${unit}` : '';
+          return `<div class="mk-crit-row"><span class="mk-crit-name">${label(ui.win)}</span>${pre}${box('min')}${post}<span class="debt-muted">to</span>${pre}${box('max')}${post}</div>`;
+        }).join('')}</div>
         <button class="btn btn-sm btn-primary" onclick="applyMkCrit()"><i class="ti ti-search"></i> Find counties</button>
         ${critOn ? `<button class="btn btn-sm" onclick="clearMkCrit()">Clear</button><span class="mk-crit-count">${mkCritMatches()} counties match</span>` : ''}
       </div>
