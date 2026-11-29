@@ -4019,9 +4019,14 @@ async function loadMarkets(){
   if(!sb){ MK.states = []; MK.error = 'Not connected to the database.'; return; }
   MK.loading = true;
   try{
+    // Every county row, in pages. A single request stops at Supabase's
+    // 1,000-row cap; once the table passed 1,000 rows (2026-11-28) about 80
+    // counties went missing from the page on each load, a different 80 every
+    // time, so their stats, yes/no choices and notes looked like they vanished.
+    // Ordered by fips so pages never overlap or skip a row.
     const [s, c] = await Promise.all([
       sb.from('market_states').select('*').order('sort'),
-      sb.from('market_counties').select(MK_COLS).limit(5000),
+      StorageAdapter.fetchAllRows(() => sb.from('market_counties').select(MK_COLS).order('fips')),
     ]);
     if(s.error) throw s.error;
     if(c.error) throw c.error;
