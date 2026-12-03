@@ -30,3 +30,7 @@ probe-output.txt
 # Never contains secrets by itself, but it's machine-local, not repo content.
 supabase/.temp
 supabase/.branches
+
+# Claude working files, never published
+Claude outputs/
+_ready_to_push/

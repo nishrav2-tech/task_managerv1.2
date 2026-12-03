@@ -68,20 +68,20 @@ const STAGE_NAME_TO_ID: Record<string, string> = {
   "Lost Leads": "d2f78e1d-1715-4599-b904-131ee5b3d8c2",
   "Not a Fit": "af524f69-fb50-4776-a0ee-d93639eb379e",
 
-  // ADDED 2026-09-02 — the "Purchase" KPI section's pipeline (New Contract
-  // through closing). PLACEHOLDER values: run `python3 ghl-probe.py` from
-  // the repo root to print your account's real pipeline/stage ids and
-  // names, then replace these six. They must match the SAME six constants
-  // in purchase_stage_avgs() (ghl-events-schema.sql) exactly, or the two
-  // sides will silently disagree about which event is which stage. Also
-  // needs a GHL Workflow (Opportunity Stage Changed, scoped to this
-  // pipeline) pointed at this same webhook — see GHL-WEBHOOK-SETUP.md.
-  "New Contract": "PLACEHOLDER_STAGE_ID__NEW_CONTRACT",
-  "EMD Confirmed": "PLACEHOLDER_STAGE_ID__EMD_CONFIRMED",
-  "DD Phase II": "PLACEHOLDER_STAGE_ID__DD_PHASE_2",
-  "Funding": "PLACEHOLDER_STAGE_ID__FUNDING",
-  "DD Phase III": "PLACEHOLDER_STAGE_ID__DD_PHASE_3",
-  "Post Closing Docs": "PLACEHOLDER_STAGE_ID__POST_CLOSING_DOCS",
+  // FILLED IN 2026-09-06 from the live "Contract --> Close" pipeline
+  // (id iUibfflR9UO3AaOJuVnl) via GHL's Pipelines API. Keys are the exact
+  // stage names GHL sends in `pipleline_stage` — must match the SAME six
+  // ids in purchase_stage_avgs() (ghl-events-schema.sql) exactly, or the
+  // two sides will silently disagree about which event is which stage.
+  // Still needs a GHL Workflow (Opportunity Stage Changed, scoped to the
+  // Contract --> Close pipeline) pointed at this webhook — see
+  // GHL-WEBHOOK-SETUP.md — before any real events land for these stages.
+  "New Contract": "bfed27d0-4f3b-45a9-9add-07f95f09c3c8",
+  "Title & EMD Confirmed": "eb5420cb-274a-4ff8-9208-017ac77f506b",
+  "DD Phase II Completed": "930f0623-bf08-474d-afbe-acb99849f54b",
+  "Funding Confirmed": "99ca24af-07a8-4421-aae6-de91e410c789",
+  "DD Phase III Completed": "778ea064-b865-4c39-88e4-f917368424f6",
+  "Post Closing Docs Received": "30687a3b-2cfb-4a5d-a8f5-745510446923",
 };
 
 let cachedSecret: string | null | undefined;

@@ -37,7 +37,8 @@ jobs:
           cat > config.js <<EOF
           window.CRM_CONFIG = {
             supabaseUrl: '${{ secrets.SUPABASE_URL }}',
-            supabaseKey: '${{ secrets.SUPABASE_ANON_KEY }}'
+            supabaseKey: '${{ secrets.SUPABASE_ANON_KEY }}',
+            vapidPublicKey: '${{ secrets.VAPID_PUBLIC_KEY }}'
           };
           EOF
 

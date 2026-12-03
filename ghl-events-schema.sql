@@ -1337,13 +1337,15 @@ security definer
 set search_path = public
 as $$
 declare
-  PIPE_PURCHASE           constant text := 'PLACEHOLDER_PIPELINE_ID__PURCHASE';
-  STAGE_NEW_CONTRACT      constant text := 'PLACEHOLDER_STAGE_ID__NEW_CONTRACT';
-  STAGE_EMD_CONFIRMED     constant text := 'PLACEHOLDER_STAGE_ID__EMD_CONFIRMED';
-  STAGE_DD_PHASE_2        constant text := 'PLACEHOLDER_STAGE_ID__DD_PHASE_2';
-  STAGE_FUNDING           constant text := 'PLACEHOLDER_STAGE_ID__FUNDING';
-  STAGE_DD_PHASE_3        constant text := 'PLACEHOLDER_STAGE_ID__DD_PHASE_3';
-  STAGE_POST_CLOSING_DOCS constant text := 'PLACEHOLDER_STAGE_ID__POST_CLOSING_DOCS';
+  -- FILLED IN 2026-09-06 from the live "Contract --> Close" pipeline via
+  -- GHL's Pipelines API (must match STAGE_NAME_TO_ID in ghl-webhook exactly).
+  PIPE_PURCHASE           constant text := 'iUibfflR9UO3AaOJuVnl';
+  STAGE_NEW_CONTRACT      constant text := 'bfed27d0-4f3b-45a9-9add-07f95f09c3c8';
+  STAGE_EMD_CONFIRMED     constant text := 'eb5420cb-274a-4ff8-9208-017ac77f506b';
+  STAGE_DD_PHASE_2        constant text := '930f0623-bf08-474d-afbe-acb99849f54b';
+  STAGE_FUNDING           constant text := '99ca24af-07a8-4421-aae6-de91e410c789';
+  STAGE_DD_PHASE_3        constant text := '778ea064-b865-4c39-88e4-f917368424f6';
+  STAGE_POST_CLOSING_DOCS constant text := '30687a3b-2cfb-4a5d-a8f5-745510446923';
   win_start timestamptz := from_date::timestamptz;
   win_end   timestamptz := (to_date + 1)::timestamptz;
 begin

@@ -6793,6 +6793,7 @@ function soldSplitTotals(list){
 }
 
 
+const TAB_ALWAYS = ['settings'];
 /* ---- Tab access per person (2026-11-09) -----------------------------------
    An admin picks which tabs each teammate can open (Team tab > Tab access).
    users.tab_access is null for "every tab", or a list of tab ids. Admins
@@ -6800,33 +6801,59 @@ function soldSplitTotals(list){
    open so nobody locks themselves out of their own account. Hidden tabs drop
    out of the menu, and going to one (a link, a bookmark, the last tab used)
    lands on the first tab they're allowed instead. */
-const TAB_DEFS = [
-  {id:'dashboard',     ws:'land', label:'Dashboard'},
-  {id:'activity',      ws:'land', label:'KPIs & Tracking'},
-  {id:'properties',    ws:'land', label:'Properties'},
-  {id:'tasks',         ws:'land', label:'Tasks & Projects'},
-  {id:'markets',       ws:'land', label:'Markets'},
-  {id:'team',          ws:'land', label:'Team'},
-  {id:'cre-dashboard', ws:'cre',  label:'Commercial: Dashboard'},
-  {id:'cre-debt',      ws:'cre',  label:'Commercial: Debt Tracker'},
+/* TAB_DEFS is read from the top nav itself (every .nav-item[data-view] in each
+   nav.topnav#nav-<workspace>), so a tab added to the nav later shows up in the
+   Tab access list on its own with no second list to keep in step. People on
+   a custom list don't get a brand-new tab until an admin ticks it for them;
+   people on "every tab" (all ticked) get it straight away. */
+const TAB_DEFS = [];
+const TAB_WS_TITLES = {land:'Land', cre:'Commercial Real Estate'};
+function syncTabDefs(){
+  const found = [];
+  document.querySelectorAll('nav.topnav[id^="nav-"]').forEach(nav => {
+    const ws = nav.id.slice(4);
+    nav.querySelectorAll('.nav-item[data-view]').forEach(el => {
+      const id = el.dataset.view;
+      if(TAB_ALWAYS.includes(id) || found.some(t => t.id === id)) return;
+      const c = el.cloneNode(true);
+      c.querySelectorAll('.count').forEach(x => x.remove());
+      const name = c.textContent.replace(/\s+/g, ' ').trim() || id;
+      found.push({id, ws, label: ws === 'land' ? name : `${ws === 'cre' ? 'Commercial' : (TAB_WS_TITLES[ws] || ws)}: ${name}`});
+    });
+  });
+  if(found.length) TAB_DEFS.splice(0, TAB_DEFS.length, ...found);
+  return TAB_DEFS;
+}
+const tabDefs = () => TAB_DEFS.length ? TAB_DEFS : syncTabDefs();
+/* Extra switches for sensitive figures, saved in the same users.tab_access list
+   (ids start with "perm:"). Same rule as tabs: on for admins and for anyone on
+   "every tab"; off for a custom list unless ticked. */
+const PERM_DEFS = [
+  {id:'perm:equity', label:'Net equity produced (Dashboard money tile)'},
 ];
-const TAB_ALWAYS = ['settings'];
+function permAllowedFor(u, id){
+  if(!u || u.appRole === 'admin') return true;
+  const list = Array.isArray(u.tabAccess) ? u.tabAccess : null;
+  return !list || list.includes(id);
+}
+const canSee = id => permAllowedFor(state.me, id);
 function tabAllowedFor(u, view){
   if(!u || u.appRole === 'admin' || TAB_ALWAYS.includes(view)) return true;
   const list = Array.isArray(u.tabAccess) ? u.tabAccess : null;
   if(!list) return true;
-  if(!TAB_DEFS.some(t => t.id === view)) return true;   // unknown views aren't gated
+  if(!tabDefs().some(t => t.id === view)) return true;   // unknown views aren't gated
   return list.includes(view);
 }
 const tabAllowed = v => tabAllowedFor(state.me, v);
 function firstAllowedView(prefWs){
-  const pick = TAB_DEFS.filter(t => !prefWs || t.ws === prefWs).find(t => tabAllowed(t.id))
-    || TAB_DEFS.find(t => tabAllowed(t.id));
+  const pick = tabDefs().filter(t => !prefWs || t.ws === prefWs).find(t => tabAllowed(t.id))
+    || tabDefs().find(t => tabAllowed(t.id));
   return pick ? pick.id : 'settings';
 }
 // Called at the top of every render: hides tabs and moves off a blocked one.
 function applyTabAccess(){
   if(!state.me) return;
+  syncTabDefs();
   document.querySelectorAll('.nav-item[data-view]').forEach(el => { el.hidden = !tabAllowed(el.dataset.view); });
   const creAny = TAB_DEFS.some(t => t.ws === 'cre' && tabAllowed(t.id));
   const landAny = TAB_DEFS.some(t => t.ws === 'land' && tabAllowed(t.id));
@@ -6844,18 +6871,19 @@ function tabAccessSummary(u){
   if(u.appRole === 'admin') return 'All tabs (admin)';
   const list = Array.isArray(u.tabAccess) ? u.tabAccess : null;
   if(!list) return 'All tabs';
-  const n = TAB_DEFS.filter(t => list.includes(t.id)).length;
-  return `${n} of ${TAB_DEFS.length} tabs`;
+  const n = tabDefs().filter(t => list.includes(t.id)).length;
+  return `${n} of ${tabDefs().length} tabs`;
 }
 function openTabAccess(userId){
   const u = state.users.find(x => x.id === userId);
   if(!u) return;
   const list = Array.isArray(u.tabAccess) ? u.tabAccess : null;
   const on = id => !list || list.includes(id);
+  syncTabDefs();
   const group = (ws, title) => `<div class="ta-group"><div class="form-label">${title}</div>
     ${TAB_DEFS.filter(t => t.ws === ws).map(t => `<label class="ta-row">
       <input type="checkbox" class="ta-box" value="${t.id}" ${on(t.id) ? 'checked' : ''}>
-      <span>${escape(t.label.replace(/^Commercial: /, ''))}</span>
+      <span>${escape(t.label.replace(/^[^:]+: /, ''))}</span>
     </label>`).join('')}</div>`;
   showModal(`<div class="modal" style="max-width:460px">
     <div class="modal-header">
@@ -6869,8 +6897,12 @@ function openTabAccess(userId){
       <button type="button" class="btn btn-sm" onclick="document.querySelectorAll('.ta-box').forEach(b=>b.checked=true)">Select all</button>
       <button type="button" class="btn btn-sm" onclick="document.querySelectorAll('.ta-box').forEach(b=>b.checked=false)">Clear all</button>
     </div>
-    ${group('land', 'Land')}
-    ${group('cre', 'Commercial Real Estate')}
+    ${[...new Set(TAB_DEFS.map(t => t.ws))].sort((a, b) => (b === 'land') - (a === 'land')).map(ws => group(ws, TAB_WS_TITLES[ws] || ws)).join('')}
+    <div class="ta-group"><div class="form-label">Sensitive figures</div>
+    ${PERM_DEFS.map(p => `<label class="ta-row">
+      <input type="checkbox" class="ta-box" value="${p.id}" ${on(p.id) ? 'checked' : ''}>
+      <span>${escape(p.label)}</span>
+    </label>`).join('')}</div>
     <div class="modal-actions">
       <button class="btn" onclick="closeModal()">Cancel</button>
       <button class="btn btn-primary" onclick="saveTabAccess('${u.id}')">Save access</button>
@@ -6881,7 +6913,7 @@ async function saveTabAccess(userId){
   const u = state.users.find(x => x.id === userId);
   if(!u) return;
   const picked = [...document.querySelectorAll('.ta-box')].filter(b => b.checked).map(b => b.value);
-  const value = picked.length === TAB_DEFS.length ? null : picked;
+  const value = picked.length === syncTabDefs().length + PERM_DEFS.length ? null : picked;
   const sb = StorageAdapter.supabase;
   if(!sb) return toast('Not connected', 'err');
   const {error} = await sb.from('users').update({tab_access: value}).eq('id', userId);
@@ -8966,11 +8998,11 @@ function renderDashboard(){
       <div class="stat-value" style="${overdue?'color:var(--danger)':''}">${openTasks.length}</div>
       <div class="stat-delta ${overdue?'down':''}">${overdue?overdue+' overdue':'On track'}</div>
     </div>
-    <div class="stat-card" style="flex:1;min-width:200px;max-width:260px">
+    ${canSee('perm:equity') ? `<div class="stat-card" style="flex:1;min-width:200px;max-width:260px">
       <div class="stat-label"><i class="ti ti-cash" style="font-size:14px"></i> Net equity produced</div>
       <div class="stat-value">${money(equityProduced)}</div>
       <div class="stat-delta up">Across all deals</div>
-    </div>
+    </div>` : ''}
   </div>
 
   ${renderKpiSection()}
