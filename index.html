@@ -8257,6 +8257,8 @@ function openCreateLogin(userId){
           <option value="member">Member — uses the workspace</option>
           <option value="admin">Admin — also manages team, logins and data</option>
         </select></div>
+      <p class="form-hint">Tabs they'll see as a member: <b>${escape(tabAccessSummary(u).replace(/ \(admin\)$/, ''))}</b>.
+        ${Array.isArray(u.tabAccess) ? '' : `<span style="color:var(--warn-ink)">That's every tab, including Properties and the net equity figure. Set <a href="#" onclick="event.preventDefault();closeSubModal();openTabAccess('${u.id}')">Tab access</a> first to limit it.</span>`}</p>
       <div class="auth-error" id="cl-error" role="alert"></div>
       <div class="modal-actions">
         <button class="btn" onclick="closeSubModal()">Cancel</button>
@@ -16141,13 +16143,14 @@ function renderTeam(){
     const email = u.email ? `<span class="acc-email" title="${escape(u.email)}">${escape(u.email)}</span>` : '';
     const me = state.me && u.id === state.me.id;
     const btns = !admin ? '' : !u.authId
-      ? `<button class="btn btn-sm btn-primary" onclick="openCreateLogin('${u.id}')"><i class="ti ti-key"></i> Create login</button>`
+      ? `<button class="btn btn-sm btn-primary" onclick="openCreateLogin('${u.id}')"><i class="ti ti-key"></i> Create login</button>
+         <button class="btn btn-sm" onclick="openTabAccess('${u.id}')" title="Set which tabs this person will be able to open, before or after their login exists"><i class="ti ti-layout-navbar"></i> Tab access</button>`
       : `<button class="btn btn-sm" onclick="openResetPassword('${u.id}')">Reset password</button>
          ${me ? '' : `<button class="btn btn-sm" onclick="adminAction('set_role','${u.id}',{role:'${u.appRole==='admin'?'member':'admin'}'})">${u.appRole==='admin'?'Make member':'Make admin'}</button>
          <button class="btn btn-sm ${u.active?'btn-danger':''}" onclick="adminAction('set_active','${u.id}',{active:${!u.active}})">${u.active?'Deactivate':'Reactivate'}</button>
          <button class="btn btn-sm" title="Delete the login (keeps the teammate and their history)" onclick="adminAction('remove_login','${u.id}')">Remove login</button>
          <button class="btn btn-sm" onclick="openTabAccess('${u.id}')" title="Choose which tabs this person can open"><i class="ti ti-layout-navbar"></i> Tab access</button>`}`;
-    const tabs = u.authId ? `<span class="acc-tabs" title="Tabs this person can open">· ${escape(tabAccessSummary(u))}</span>` : '';
+    const tabs = !me ? `<span class="acc-tabs" title="Tabs this person can open">· ${escape(tabAccessSummary(u))}</span>` : '';
     return `<div class="member-access">${pill}${email}${tabs}${me?'<span class="acc-you">You</span>':''}<span class="member-access-btns">${btns}</span></div>`;
   };
   return pageHeader('Workspace', 'Team', admin
