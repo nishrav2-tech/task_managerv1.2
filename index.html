@@ -1257,7 +1257,17 @@ button.prop-agent-stale{cursor:pointer;font-family:inherit}
 .ft-pill i{font-size:11px}
 .ft-over{color:var(--danger)}
 @media(max-width:640px){
-  .funding-table th:nth-child(5),.funding-table td:nth-child(5){display:none}
+  .funding-table thead{display:none}
+  .funding-table,.funding-table tbody,.funding-table tfoot{display:block;width:100%}
+  .funding-table tr{display:grid;grid-template-columns:1fr auto;column-gap:10px;row-gap:2px;
+    padding:8px 0;border-bottom:1px solid var(--border)}
+  .funding-table td{border:none!important;padding:0!important;text-align:left!important}
+  .funding-table td.ft-status{grid-column:2;grid-row:1;text-align:right!important}
+  .funding-table td:nth-child(2),.funding-table td:nth-child(3),
+  .funding-table td:nth-child(4),.funding-table td:nth-child(5){grid-column:1 / -1;font-size:11.5px}
+  .funding-table td[data-l]::before{content:attr(data-l) ": ";color:var(--ink-3);font-weight:500}
+  .funding-table td:empty{display:none}
+  .funding-table tfoot tr{border-bottom:none}
 }
 
 /* ---- funding tab + inline editor (property card) ---- */
@@ -1292,7 +1302,14 @@ button.prop-agent-stale{cursor:pointer;font-family:inherit}
 }
 .funding-panel-head span:nth-child(3),.funding-panel-head span:nth-child(4){text-align:left}
 .funding-panel-actions{margin-left:auto;display:flex;gap:6px}
-@media(max-width:640px){.funding-panel-head{display:none}}
+@media(max-width:640px){
+  /* Phones: keep the header as column labels over the three inputs (the
+     band name sits on its own line in each row, so "Band" is dropped). */
+  .funding-panel-head{grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1fr) 28px;font-size:9.5px;letter-spacing:.03em}
+  .funding-panel-head span:first-child{display:none}
+  .funding-foot .funding-panel-actions{margin-left:0;width:100%;flex-wrap:wrap}
+  .funding-template-bar .form-select{max-width:none!important;flex:1 1 160px;min-width:0}
+}
 
 /* ---- funding schedule editor (property form) ---- */
 .form-hint{font-size:11.5px;color:var(--ink-3);margin:-2px 0 8px}
@@ -1310,8 +1327,12 @@ button.prop-agent-stale{cursor:pointer;font-family:inherit}
 .funding-foot{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .funding-total{font-size:11.5px;color:var(--ink-2)}
 @media(max-width:640px){
-  .funding-row{grid-template-columns:1fr 1fr auto}
+  /* MOBILE FIX 2026-12-11: was 1fr 1fr auto, but the inputs kept their
+     natural ~170px width, so three of them made the row ~545px and pushed
+     the whole property card off the right edge of the phone. */
+  .funding-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1fr) auto;row-gap:4px}
   .funding-row .funding-band{grid-column:1/-1}
+  .funding-row .form-input{width:100%;min-width:0}
 }
 
 /* ---- saved funding splits (templates) ---- */
@@ -2250,6 +2271,25 @@ button.prop-agent-stale{cursor:pointer;font-family:inherit}
   .member-stats{margin-top:10px}
   .funding-tabs{gap:4px}
   .funding-tab{flex:1 1 0;min-width:0;justify-content:center;text-align:center;padding:8px 6px}
+}
+
+/* ---- MOBILE FIT PASS (2026-12-11) ----------------------------------------
+   Phones were letting wide content push cards past the screen edge. */
+.stat-card{container-type:inline-size}
+/* Big money figures shrink with their card rather than spilling out of it. */
+.stat-value-fit{font-size:min(34px, 15cqi);white-space:nowrap;line-height:1.15}
+@media (max-width:640px){
+  /* A flex/grid child's default min-width is its content, so one long word
+     or wide row inside a card widened the whole card. */
+  .item-row > div:not([class]), .card, .card-header > div, .stat-card{min-width:0}
+  .card-title, .card-sub, .form-hint, .prop-tasks-head .form-hint{overflow-wrap:anywhere}
+  .funding-tabs{flex-wrap:wrap}
+  .funding-panel{padding:10px}
+  /* Markets acreage dropdown: the Custom from/to row wraps instead of
+     pushing its Add button past the screen edge. */
+  .mk-dd-panel{min-width:0;max-width:calc(100vw - 32px)}
+  .mk-dd-custom{flex-wrap:wrap}
+  .mk-dd-custom .form-select{min-width:0;flex:1 1 70px}
 }
 </style>
 </head>
@@ -9002,7 +9042,7 @@ function renderDashboard(){
     </div>
     ${canSee('perm:equity') ? `<div class="stat-card" style="flex:1;min-width:200px;max-width:260px">
       <div class="stat-label"><i class="ti ti-cash" style="font-size:14px"></i> Net equity produced</div>
-      <div class="stat-value">${money(equityProduced)}</div>
+      <div class="stat-value stat-value-fit">${money(equityProduced)}</div>
       <div class="stat-delta up">Across all deals</div>
     </div>` : ''}
   </div>
@@ -13404,10 +13444,10 @@ function renderFundingTable(p, bands){
     const ours = shareOf(p, b.pctUs);
     return `<tr class="${past||now?'is-funded':''}">
       <td class="ft-name">${escape(b.label)}</td>
-      <td>${b.date?fmt(b.date):'<span class="ft-dim">needs closing date</span>'}</td>
-      <td class="ft-num">${b.pctUs!=null?`${b.pctUs}%`:'—'}</td>
-      <td class="ft-num">${b.pctFunder!=null?`${b.pctFunder}%`:'—'}</td>
-      <td class="ft-num">${ours!=null?money(ours):(b.pctUs!=null?'<span class="ft-dim">needs sell price</span>':'—')}</td>
+      <td data-l="Through">${b.date?fmt(b.date):'<span class="ft-dim">needs closing date</span>'}</td>
+      <td class="ft-num" data-l="% to us">${b.pctUs!=null?`${b.pctUs}%`:'—'}</td>
+      <td class="ft-num" data-l="% to funder">${b.pctFunder!=null?`${b.pctFunder}%`:'—'}</td>
+      <td class="ft-num" data-l="Our share">${ours!=null?money(ours):(b.pctUs!=null?'<span class="ft-dim">needs sell price</span>':'—')}</td>
       <td class="ft-status">${now
         ? `<span class="ft-pill ft-done"><i class="ti ti-player-play"></i> Current</span>`
         : past ? `<span class="ft-pill"><i class="ti ti-check"></i> Passed</span>`
