@@ -2291,6 +2291,15 @@ button.prop-agent-stale{cursor:pointer;font-family:inherit}
   .mk-dd-custom{flex-wrap:wrap}
   .mk-dd-custom .form-select{min-width:0;flex:1 1 70px}
 }
+
+/* ---- Timeline drag-to-preview (2026-12-11) ---- */
+.tl2[data-pid]{cursor:ew-resize;touch-action:pan-y;-webkit-user-select:none;user-select:none}
+.tl2-today{transition:left .4s cubic-bezier(.2,.8,.2,1),opacity .25s}
+.tl2-today-label{transition:transform .2s}
+.tl2.is-dragging .tl2-today{transition:none;box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 22%,transparent)}
+.tl2.is-dragging .tl2-today,.tl2.is-dragging .tl2-today-label{background:var(--accent)}
+.tl2.is-dragging .tl2-seg,.tl2.is-dragging .tl2-seg-label{transition:none}
+.prop-timeline-status.is-preview{font-weight:600}
 </style>
 </head>
 <body>
@@ -12033,7 +12042,7 @@ function renderClosingTimeline(p){
   }
 
   return `<div class="prop-timeline">
-    <div class="tl2">
+    <div class="tl2" data-pid="${p.id}" data-span="${span}">
       <div class="tl2-labels">${labels}</div>
       <div class="tl2-bar">${bar}${pin}</div>
       <div class="tl2-ticks">${ticks}</div>
@@ -12044,6 +12053,134 @@ function renderClosingTimeline(p){
     ${renderPropPanels(p, bands)}
   </div>`;
 }
+
+
+/* ---- Timeline drag-to-preview (2026-12-11) ----------------------------------
+   Press anywhere on a property's closing timeline and drag sideways: the day
+   marker follows your finger, the bands light up as past / current / upcoming
+   for that day, and the status line underneath shows the split and our share
+   on that day. Let go and the marker slides back to today and everything
+   returns to normal. Nothing is saved; it is purely a preview.
+
+   Works by editing the DOM in place (no app.render()) so the drag isn't
+   interrupted. touch-action:pan-y keeps vertical page scrolling working on
+   phones; a vertical swipe cancels the preview. */
+(function(){
+  let drag = null;
+
+  function dayAt(d, clientX){
+    const r = d.bar.getBoundingClientRect();
+    const frac = Math.min(1, Math.max(0, (clientX - r.left) / r.width));
+    return Math.min(d.span - 1, Math.max(0, Math.floor(frac * d.span)));
+  }
+  function placeLabel(pin, pct){
+    const lab = pin.querySelector('.tl2-today-label');
+    if(!lab) return;
+    lab.style.left = pct < 14 ? '0' : pct > 86 ? '100%' : '50%';
+    lab.style.transform = pct < 14 ? 'translateX(-6px)' : pct > 86 ? 'translateX(calc(-100% + 6px))' : 'translateX(-50%)';
+  }
+  function paint(d, day){
+    const {p, bands} = d;
+    bands.forEach((b, i) => {
+      const st = day > b.to ? 'past' : day >= b.from ? 'now' : 'future';
+      [d.segs[i], d.labs[i]].forEach(n => {
+        if(!n) return;
+        n.classList.remove('is-past','is-now','is-future');
+        n.classList.add('is-' + st);
+      });
+    });
+    const pct = Math.min(100, ((day + 0.5) / d.span) * 100);
+    d.pin.style.left = pct + '%';
+    d.pin.querySelector('.tl2-today-label').textContent = `Day ${day} · ${fmt(addDays(p.closingDate, day))}`;
+    placeLabel(d.pin, pct);
+
+    const cur = bands.find(b => day >= b.from && day <= b.to);
+    let txt = `Preview: day ${day}, ${fmt(addDays(p.closingDate, day))}`;
+    if(cur){
+      const noSplit = cur.pctUs == null && cur.pctFunder == null;
+      const us = cur.pctUs != null ? cur.pctUs : 0;
+      const fu = cur.pctFunder != null ? cur.pctFunder : 100 - us;
+      const v = noSplit ? null : shareOf(p, cur.pctUs);
+      const left = cur.to - day + 1;
+      const next = bands.find(b => b.from === cur.to + 1);
+      txt += ` · days ${cur.from}-${cur.to}, ${noSplit ? 'no split set' : `us ${us}% / funder ${fu}%`}`
+           + (v != null ? `, ${money(Math.round(v))} to us` : '')
+           + ` · ${left} day${left === 1 ? '' : 's'} left ${next ? 'at this split' : 'in the window'}`;
+    }
+    d.status.innerHTML = `<i class="ti ti-hand-move" style="font-size:11px"></i> ${escape(txt)}`;
+    d.status.style.color = 'var(--accent)';
+    d.status.classList.add('is-preview');
+  }
+
+  function start(e){
+    if(e.button != null && e.button !== 0) return;
+    const el = e.target.closest && e.target.closest('.tl2[data-pid]');
+    if(!el) return;
+    const p = state.props.find(x => x.id === el.dataset.pid);
+    if(!p || !p.closingDate) return;
+    const bands = fundingBands(p);
+    if(!bands.length) return;
+    const bar = el.querySelector('.tl2-bar');
+    const status = el.parentElement.querySelector('.prop-timeline-status');
+    let pin = bar.querySelector('.tl2-today'), created = false;
+    if(!pin){
+      pin = document.createElement('div');
+      pin.className = 'tl2-today';
+      pin.innerHTML = '<span class="tl2-today-label"></span>';
+      bar.appendChild(pin);
+      created = true;
+    }
+    const segs = [...el.querySelectorAll('.tl2-seg')], labs = [...el.querySelectorAll('.tl2-seg-label')];
+    drag = {
+      el, p, bands, bar, pin, created, segs, labs, status,
+      span: +el.dataset.span, x0: e.clientX, moved: false, pointerId: e.pointerId,
+      orig: {
+        left: pin.style.left, label: pin.querySelector('.tl2-today-label').textContent,
+        segCls: segs.map(n => n.className), labCls: labs.map(n => n.className),
+        statusHtml: status ? status.innerHTML : '', statusColor: status ? status.style.color : ''
+      }
+    };
+    if(!status) drag.status = document.createElement('div');
+    try{ el.setPointerCapture(e.pointerId); }catch(_){}
+    el.classList.add('is-dragging');
+    paint(drag, dayAt(drag, e.clientX));
+  }
+  function move(e){
+    if(!drag || e.pointerId !== drag.pointerId) return;
+    if(Math.abs(e.clientX - drag.x0) > 3) drag.moved = true;
+    paint(drag, dayAt(drag, e.clientX));
+  }
+  function end(e){
+    if(!drag || (e && e.pointerId !== drag.pointerId)) return;
+    const d = drag; drag = null;
+    d.el.classList.remove('is-dragging');
+    // Slide the marker home (or fade it out if there was no marker today).
+    if(d.created){
+      d.pin.style.opacity = '0';
+      setTimeout(() => d.pin.remove(), 260);
+    }else{
+      d.pin.style.left = d.orig.left;
+      const lab = d.pin.querySelector('.tl2-today-label');
+      lab.textContent = d.orig.label;
+      lab.style.left = ''; lab.style.transform = '';
+    }
+    d.segs.forEach((n, i) => n.className = d.orig.segCls[i]);
+    d.labs.forEach((n, i) => n.className = d.orig.labCls[i]);
+    d.status.innerHTML = d.orig.statusHtml;
+    d.status.style.color = d.orig.statusColor;
+    d.status.classList.remove('is-preview');
+    // A drag shouldn't also count as a click on the card underneath.
+    if(d.moved){
+      const stop = ev => { ev.stopPropagation(); ev.preventDefault(); };
+      window.addEventListener('click', stop, {capture:true, once:true});
+      setTimeout(() => window.removeEventListener('click', stop, {capture:true}), 50);
+    }
+  }
+  document.addEventListener('pointerdown', start);
+  document.addEventListener('pointermove', move);
+  document.addEventListener('pointerup', end);
+  document.addEventListener('pointercancel', end);
+})();
 
 /* A closed deal with no listing is the one state on this page that costs
    money while you look at it: the purchase has completed, the capital is
