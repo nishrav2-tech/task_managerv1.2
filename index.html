@@ -2300,6 +2300,65 @@ button.prop-agent-stale{cursor:pointer;font-family:inherit}
 .tl2.is-dragging .tl2-today,.tl2.is-dragging .tl2-today-label{background:var(--accent)}
 .tl2.is-dragging .tl2-seg,.tl2.is-dragging .tl2-seg-label{transition:none}
 .prop-timeline-status.is-preview{font-weight:600}
+
+/* ---- Activity log period view (2026-12-12) ---- */
+.alog-mode,.alog-seg{display:inline-flex;gap:2px;padding:3px;border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface-2);margin-bottom:12px}
+.alog-seg{margin-bottom:0}
+.alog-mode button,.alog-seg button{border:none;background:transparent;font:inherit;font-size:12.5px;color:var(--ink-2);padding:6px 12px;border-radius:calc(var(--r-md) - 3px);cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.alog-mode button.active,.alog-seg button.active{background:var(--surface);color:var(--ink);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.alog-range-dates{display:inline-flex;align-items:center;gap:6px}
+.alog-range-to{font-size:12px;color:var(--ink-3)}
+.alog-stats-5{grid-template-columns:repeat(5,minmax(0,1fr))}
+.alog-bars{border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface);padding:12px 14px 10px;margin-bottom:14px}
+.alog-bars-plot{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:2px;height:110px;align-items:end}
+.alog-bar-col{height:100%;display:flex;flex-direction:column-reverse;border:none;padding:0;background:transparent;cursor:pointer;border-radius:3px 3px 0 0}
+.alog-bar-col:hover{background:var(--surface-2)}
+.alog-bar-seg{display:block;width:100%;min-height:2px}
+.alog-bar-seg:last-child{border-radius:3px 3px 0 0}
+.alog-bar-seg.is-a,.alog-bar-key.is-a{background:color-mix(in srgb,var(--accent) 55%,var(--surface))}
+.alog-bar-seg.is-b,.alog-bar-key.is-b{background:var(--accent)}
+.alog-bars-axis{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:2px;margin-top:4px;border-top:1px solid var(--border);padding-top:3px}
+.alog-bars-axis span{font-size:9.5px;color:var(--ink-3);white-space:nowrap;overflow:visible;text-align:left;min-width:0}
+.alog-bars-axis span:last-child{direction:rtl}
+.alog-bars-legend{display:flex;flex-wrap:wrap;gap:12px;margin-top:8px;font-size:11px;color:var(--ink-2);align-items:center}
+.alog-bars-legend span{display:inline-flex;align-items:center;gap:5px}
+.alog-bar-key{display:inline-block;width:10px;height:10px;border-radius:2px}
+.alog-bars-hint{color:var(--ink-3);margin-left:auto}
+.alog-period-tools{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+.alog-search{position:relative;flex:1 1 220px;min-width:0}
+.alog-search i{position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--ink-3);font-size:14px}
+.alog-search .form-input{padding-left:32px;width:100%}
+.alog-date{display:block;font-weight:700;color:var(--ink-2)}
+.alog-contact{font-size:12.5px;font-weight:700;color:var(--ink);white-space:nowrap}
+.alog-day-link{background:none;border:none;padding:0;font:inherit;font-size:13px;font-weight:700;color:var(--ink);cursor:pointer;text-decoration:underline;text-decoration-color:var(--border-strong);text-underline-offset:3px}
+.alog-day-link:hover{color:var(--accent)}
+.alog-period-note{font-size:11.5px;color:var(--ink-3);margin:12px 0 0;display:flex;align-items:center;gap:6px}
+.alog-ct-row{display:grid;grid-template-columns:minmax(0,2fr) 1fr 1fr 1fr;gap:10px;padding:8px 14px;border-bottom:1px solid var(--border);font-size:12.5px;color:var(--ink-2);font-variant-numeric:tabular-nums}
+.alog-ct-row:last-child{border-bottom:none}
+.alog-ct-head{font-size:10.5px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--ink-3);background:var(--surface)}
+.alog-ct-name{font-weight:600;color:var(--ink);overflow-wrap:anywhere}
+@media (max-width:900px){.alog-stats-5{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:640px){
+  .alog-stats-5{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .alog-stats-5 .lg-stat:last-child{grid-column:1 / -1}
+  .alog-range-dates{width:100%}
+  .alog-range-dates .filter-select{flex:1;min-width:0}
+  /* Phones: top line is time, type, who, edit, delete; the contact (in By
+     day) and the note each get a full-width line underneath. */
+  .alog-period .alog-entry:not(.lg-entry){display:grid;column-gap:8px;row-gap:4px;align-items:center;
+    grid-template-columns:auto auto minmax(0,1fr) auto auto;
+    grid-template-areas:"t k w e d" "c c c c c" "n n n n n"}
+  .alog-period .alog-entry:not(.lg-entry) .alog-time{grid-area:t;min-width:0}
+  .alog-period .alog-entry:not(.lg-entry) .alog-kind{grid-area:k}
+  .alog-period .alog-entry:not(.lg-entry) .alog-who{grid-area:w;text-align:right;overflow:hidden;text-overflow:ellipsis}
+  .alog-period .alog-entry:not(.lg-entry) .icon-btn:nth-last-child(2){grid-area:e}
+  .alog-period .alog-entry:not(.lg-entry) .icon-btn:last-child{grid-area:d}
+  .alog-period .alog-entry:not(.lg-entry) .alog-contact{grid-area:c}
+  .alog-period .alog-entry:not(.lg-entry) .alog-note{grid-area:n}
+  .alog-bars-hint{margin-left:0;flex-basis:100%}
+  .alog-bars-plot{gap:1px}.alog-bars-axis{gap:1px}
+  .alog-ct-row{padding:8px 10px;gap:6px}
+}
 </style>
 </head>
 <body>
@@ -8680,6 +8739,7 @@ const app = {
     // early used to leave the funding tab open but blank. hydrateFundingPanel
     // is a no-op when the rows are already sitting there.
     hydrateFundingPanel();
+    hydrateAlogSearch();
 
     if(patched && !this._patchCreatedNodes) return;
 
@@ -14575,6 +14635,13 @@ const ALOG_DEPTS = [
      const sms = rows.reduce((t,c) => t + (Number(c.smsCount)||0), 0);
      return `${rows.length} campaign${rows.length===1?'':'s'} · ${sms.toLocaleString()} SMS sent`;
    },
+   rangeCount:(r, mine) => state.campaignSends.filter(c => alogInRange(c.date, r) && mine(c)).length,
+   rangeSummary:(r, mine) => {
+     const rows = state.campaignSends.filter(c => alogInRange(c.date, r) && mine(c));
+     const sms = rows.reduce((t,c) => t + (Number(c.smsCount)||0), 0);
+     return `${rows.length} campaign${rows.length===1?'':'s'} · ${sms.toLocaleString()} SMS sent`;
+   },
+   renderRange:(...a) => renderLeadGenRange(...a),
    render:(...a) => renderLeadGenLog(...a)},
   {key:'conversion', label:'Lead Conversion', icon:'ti-phone-call',
    sub:'Every conversation and contract, logged as it happens, plus time on the phones.',
@@ -14585,6 +14652,14 @@ const ALOG_DEPTS = [
      const contracts = rows.filter(e => e.kind === 'contract').length;
      return `${convos} conversation${convos===1?'':'s'} · ${contracts} contract${contracts===1?'':'s'} sent`;
    },
+   rangeCount:(r, mine) => state.activityEntries.filter(e => alogInRange(e.date, r) && mine(e)).length,
+   rangeSummary:(r, mine) => {
+     const rows = state.activityEntries.filter(e => alogInRange(e.date, r) && mine(e));
+     const convos = rows.filter(e => e.kind === 'conversation').length;
+     const contracts = rows.filter(e => e.kind === 'contract').length;
+     return `${convos} conversation${convos===1?'':'s'} · ${contracts} contract${contracts===1?'':'s'} sent`;
+   },
+   renderRange:(...a) => renderLeadConversionRange(...a),
    render:(...a) => renderLeadConversionLog(...a)},
   {key:'tc', label:'TC and Closing', icon:'ti-file-certificate',
    sub:'Title, EMD, funding, due diligence and closings — each tied to the deal it moved.',
@@ -14635,6 +14710,12 @@ function renderActivityLogView(){
   const viewUser = getActivityLogUser();
   const mine = r => !viewUser || r.userId === viewUser;
   const isToday = date === today();
+  // Period view (2026-12-12): only departments with a renderRange offer it;
+  // the others keep the day view even while Period is chosen.
+  const canRange = !!dept.renderRange;
+  const ranged = canRange && getAlogMode() === 'range';
+  const rng = getAlogRange();
+  const countFor = d => (getAlogMode() === 'range' && d.rangeCount) ? d.rangeCount(rng, mine) : d.count(date, mine);
 
   return `
   <div class="dept-switch" role="tablist" aria-label="Department log">
@@ -14642,7 +14723,7 @@ function renderActivityLogView(){
       <button type="button" class="dept-btn ${d.key===deptKey?'active':''}" role="tab"
               aria-selected="${d.key===deptKey}" onclick="setActivityLogDept('${d.key}')">
         <i class="ti ${d.icon}"></i> ${d.label}
-        <span class="dept-count">${d.count(date, mine)}</span>
+        <span class="dept-count">${countFor(d)}</span>
       </button>`).join('')}
   </div>
 
@@ -14655,6 +14736,28 @@ function renderActivityLogView(){
       <i class="ti ti-file-spreadsheet"></i> Export to Excel</button>
   </div>
 
+  ${canRange ? `<div class="alog-mode" role="tablist" aria-label="Day or period">
+    <button type="button" class="${!ranged?'active':''}" onclick="setAlogMode('day')"><i class="ti ti-calendar-event"></i> Day</button>
+    <button type="button" class="${ranged?'active':''}" onclick="setAlogMode('range')"><i class="ti ti-calendar-stats"></i> Period</button>
+  </div>` : ''}
+
+  ${ranged ? `<div class="alog-bar">
+    <select class="filter-select" style="min-width:150px" onchange="setAlogPreset(this.value)">
+      ${ALOG_PRESETS.map(([k,l]) => `<option value="${k}" ${k===rng.preset?'selected':''}>${l}</option>`).join('')}
+    </select>
+    <span class="alog-range-dates">
+      <input type="date" class="filter-select" value="${rng.from}" max="${rng.to}" onchange="setAlogRangeDate('from', this.value)" aria-label="From">
+      <span class="alog-range-to">to</span>
+      <input type="date" class="filter-select" value="${rng.to}" min="${rng.from}" onchange="setAlogRangeDate('to', this.value)" aria-label="To">
+    </span>
+    <select class="filter-select" style="min-width:170px" onchange="setActivityLogUser(this.value)">
+      <option value="" ${!viewUser?'selected':''}>Everyone</option>
+      ${state.users.map(u=>`<option value="${u.id}" ${u.id===viewUser?'selected':''}>${escape(u.name)}</option>`).join('')}
+    </select>
+    <span class="sort-hint" style="margin-left:auto">${fmt(rng.from)} to ${fmt(rng.to)} · ${dept.rangeSummary(rng, mine)}</span>
+  </div>
+
+  ${dept.renderRange(rng, viewUser, mine)}` : `
   <div class="alog-bar">
     <button class="btn btn-sm" onclick="shiftActivityLogDate(-1)">${ICON_CHEVRON_LEFT} Prev</button>
     <button class="btn btn-sm ${isToday?'btn-primary':''}" onclick="shiftActivityLogDate(0)">
@@ -14669,7 +14772,7 @@ function renderActivityLogView(){
     <span class="sort-hint" style="margin-left:auto">${fmtLong(date)} · ${dept.summary(date, mine)}</span>
   </div>
 
-  ${dept.render(date, viewUser, mine, isToday)}`;
+  ${dept.render(date, viewUser, mine, isToday)}`}`;
 }
 
 /* Lead Conversion — the original Activity log body, unchanged apart from
@@ -14778,6 +14881,330 @@ function renderLeadConversionLog(date, viewUser, mine, isToday){
     </div>`).join('')
   : `<div class="empty"><i class="ti ti-notebook"></i><h3>Nothing logged for ${fmt(date)}</h3>
       <p>Log each conversation and contract as you go — they group by name above.</p></div>`}`;
+}
+
+
+/* =========================================================
+   ACTIVITY LOG: PERIOD VIEW (2026-12-12)
+   Lead Generation and Lead Conversion can be read over any stretch of
+   days, not just one: a preset (last 7 days, this week, last month...)
+   or a custom from/to. Shows totals, a day-by-day bar chart (click a
+   bar to open that day), and every conversation or campaign in the
+   period, searchable. Logging new entries still happens in Day view,
+   since every entry belongs to one day.
+   ========================================================= */
+const ALOG_PRESETS = [
+  ['7d','Last 7 days'], ['thisweek','This week'], ['lastweek','Last week'],
+  ['30d','Last 30 days'], ['thismonth','This month'], ['lastmonth','Last month'],
+  ['90d','Last 90 days'], ['custom','Custom range'],
+];
+const alogInRange = (d, r) => !!d && d >= r.from && d <= r.to;
+function alogPresetRange(key){
+  const t = today();
+  const dow = (asLocalDate(t).getDay() + 6) % 7;     // Monday = 0
+  switch(key){
+    case '7d':        return {from:addDays(t,-6),  to:t};
+    case '30d':       return {from:addDays(t,-29), to:t};
+    case '90d':       return {from:addDays(t,-89), to:t};
+    case 'thisweek':  return {from:addDays(t,-dow), to:t};
+    case 'lastweek':  return {from:addDays(t,-dow-7), to:addDays(t,-dow-1)};
+    case 'thismonth': return {from:t.slice(0,8)+'01', to:t};
+    case 'lastmonth': { const prev = addDays(t.slice(0,8)+'01', -1); return {from:prev.slice(0,8)+'01', to:prev}; }
+  }
+  return null;
+}
+function getAlogMode(){
+  if(state.alogMode === undefined) state.alogMode = Prefs.get('alogMode','day') === 'range' ? 'range' : 'day';
+  return state.alogMode;
+}
+function setAlogMode(m){
+  state.alogMode = m === 'range' ? 'range' : 'day';
+  Prefs.set('alogMode', state.alogMode);
+  app.render();
+}
+// The preset is remembered per device; its dates are recomputed each session
+// so "Last 7 days" always means the last 7 days, not the week you last looked.
+function getAlogRange(){
+  if(!state.alogRange){
+    const p = Prefs.get('alogPreset','7d');
+    const key = alogPresetRange(p) ? p : '7d';
+    state.alogRange = {preset:key, ...alogPresetRange(key)};
+  }
+  return state.alogRange;
+}
+function setAlogPreset(key){
+  if(key === 'custom') state.alogRange = {...getAlogRange(), preset:'custom'};
+  else { state.alogRange = {preset:key, ...alogPresetRange(key)}; Prefs.set('alogPreset', key); }
+  app.render();
+}
+function setAlogRangeDate(which, v){
+  if(!v) return;
+  const r = {...getAlogRange(), preset:'custom', [which]:v};
+  if(r.from > r.to){ if(which === 'from') r.to = r.from; else r.from = r.to; }
+  state.alogRange = r;
+  app.render();
+}
+function alogJumpToDay(d){
+  state.alogDate = d;
+  setAlogMode('day');
+}
+function setAlogKindFilter(k){ state.alogKindF = k; app.render(); }
+function setAlogGroup(g){ state.alogGroup = g; app.render(); }
+
+// Search filters rows in place rather than re-rendering, so the box keeps focus
+// while you type. Rows carry their searchable text in data-q.
+function alogSearch(q){
+  state.alogQ = q;
+  const needle = (q || '').trim().toLowerCase();
+  document.querySelectorAll('.alog-period [data-q]').forEach(row => {
+    row.style.display = !needle || row.dataset.q.includes(needle) ? '' : 'none';
+  });
+  document.querySelectorAll('.alog-period .alog-group').forEach(g => {
+    const rows = g.querySelectorAll('[data-q]');
+    if(!rows.length) return;
+    g.style.display = [...rows].some(r => r.style.display !== 'none') ? '' : 'none';
+  });
+  const none = document.getElementById('alog-search-none');
+  if(none){
+    const anyShown = [...document.querySelectorAll('.alog-period [data-q]')].some(r => r.style.display !== 'none');
+    none.style.display = needle && !anyShown ? '' : 'none';
+  }
+}
+// Re-apply after every render so edits/deletes don't drop the filter.
+function hydrateAlogSearch(){ if(state.alogQ && document.querySelector('.alog-period')) alogSearch(state.alogQ); }
+
+// Every day in the range, oldest first (capped so a huge custom range stays light).
+function alogDays(r){
+  const out = []; let d = r.from;
+  while(d <= r.to && out.length < 400){ out.push(d); d = addDays(d, 1); }
+  return out;
+}
+const alogDayCount = r => alogDays(r).length;
+const fmtDayShort = d => asLocalDate(d).toLocaleDateString('en-US', {weekday:'short', month:'short', day:'numeric'});
+
+// Small bar chart, one column per day. Stacked when two series are given.
+function alogBars(r, series, unitLabel){
+  const days = alogDays(r);
+  if(days.length < 2) return '';
+  const tot = d => series.reduce((t,s) => t + (s.by.get(d) || 0), 0);
+  const max = Math.max(1, ...days.map(tot));
+  // Label the first and last day plus regular ticks (every day for short
+  // ranges, Mondays up to ~6 weeks, the 1st of each month beyond), skipping
+  // ticks that would crowd the end label.
+  const n = days.length, gap = Math.max(2, Math.ceil(n / 8));
+  const label = i => i === 0 || i === n - 1 || (i >= gap && i < n - gap && (n <= 10
+    || (n <= 45 ? asLocalDate(days[i]).getDay() === 1 : asLocalDate(days[i]).getDate() === 1)));
+  return `<div class="alog-bars" style="--n:${days.length}">
+    <div class="alog-bars-plot">
+      ${days.map(d => {
+        const tip = `${fmtDayShort(d)}: ` + series.map(s => `${(s.by.get(d)||0).toLocaleString()} ${s.name}`).join(', ');
+        return `<button type="button" class="alog-bar-col" title="${escape(tip)} · click to open this day" onclick="alogJumpToDay('${d}')">
+          ${series.map(s => { const v = s.by.get(d) || 0; return v ? `<span class="alog-bar-seg ${s.cls}" style="height:${(v/max)*100}%"></span>` : ''; }).join('')}
+        </button>`;
+      }).join('')}
+    </div>
+    <div class="alog-bars-axis">
+      ${days.map((d,i) => `<span>${label(i) ? fmt(d) : ''}</span>`).join('')}
+    </div>
+    <div class="alog-bars-legend">
+      ${series.map(s => `<span><i class="alog-bar-key ${s.cls}"></i>${s.name}</span>`).join('')}
+      <span class="alog-bars-hint">${unitLabel} per day · click a bar to open that day</span>
+    </div>
+  </div>`;
+}
+
+function alogSearchBox(ph){
+  return `<div class="alog-search">
+    <i class="ti ti-search"></i>
+    <input class="form-input" type="search" placeholder="${ph}" value="${escape(state.alogQ||'')}"
+           oninput="alogSearch(this.value)">
+  </div>`;
+}
+
+/* ---- Lead Conversion over a period ---- */
+function renderLeadConversionRange(r, viewUser, mine){
+  const all = state.activityEntries.filter(e => alogInRange(e.date, r) && mine(e));
+  const sessions = state.callSessions.filter(s => alogInRange(s.date, r) && mine(s));
+  const kindF = state.alogKindF || 'all';
+  const group = state.alogGroup || 'contact';
+  const entries = all.filter(e => kindF === 'all' || e.kind === kindF);
+
+  const convos = all.filter(e => e.kind === 'conversation').length;
+  const contracts = all.filter(e => e.kind === 'contract').length;
+  const contacts = new Set(all.map(e => (e.contactName||'').trim().toLowerCase())).size;
+  const totalMs = sessions.reduce((t,s) => t + sessionMs(s), 0);
+  const activeDays = new Set(all.map(e => e.date)).size;
+  const userName_ = id => (state.users.find(u=>u.id===id)||{}).name || '';
+
+  const byDay = kind => { const m = new Map(); all.filter(e => e.kind === kind).forEach(e => m.set(e.date, (m.get(e.date)||0) + 1)); return m; };
+  const chart = alogBars(r, [
+    {name:'conversations', cls:'is-a', by:byDay('conversation')},
+    {name:'contracts', cls:'is-b', by:byDay('contract')},
+  ], 'Entries');
+
+  const row = (e, showDate) => `
+    <div class="alog-entry" data-q="${escape([e.contactName, e.notes, ALOG_KINDS[e.kind], userName_(e.userId), fmtDayShort(e.date)].join(' ').toLowerCase())}">
+      <span class="alog-time">${showDate ? `<span class="alog-date">${fmt(e.date)}</span>` : ''}${fmtClock(e.occurredAt)}</span>
+      <span class="alog-kind k-${e.kind}">
+        <i class="ti ti-${e.kind==='contract'?'file-text':'message-circle'}" style="font-size:11px"></i>
+        ${ALOG_KINDS[e.kind]}
+      </span>
+      ${group === 'day' ? `<span class="alog-contact">${escape(e.contactName)}</span>` : ''}
+      <span class="alog-note ${e.notes?'':'is-empty'}">${e.notes?escape(e.notes):'no notes'}</span>
+      ${!viewUser && userName_(e.userId) ? `<span class="alog-who">${escape(userName_(e.userId))}</span>` : ''}
+      <button class="icon-btn" title="Edit entry" onclick="editActivityEntry('${e.id}')">${ICON_EDIT}</button>
+      <button class="icon-btn" title="Delete entry" onclick="deleteActivityEntry('${e.id}')">${ICON_DELETE}</button>
+    </div>`;
+  const byTime = (a,b) => (a.date + (a.occurredAt||'')).localeCompare(b.date + (b.occurredAt||''));
+
+  let list = '';
+  if(group === 'contact'){
+    // One card per contact: every touch in the period, oldest first, so the
+    // card reads as the story of that lead. Most recently touched first.
+    const groups = new Map();
+    entries.forEach(e => {
+      const k = (e.contactName||'').trim().toLowerCase();
+      if(!groups.has(k)) groups.set(k, {name:(e.contactName||'').trim() || 'Unnamed', items:[]});
+      groups.get(k).items.push(e);
+    });
+    const gs = [...groups.values()].map(g => (g.items.sort(byTime), g))
+      .sort((a,b) => byTime(b.items[b.items.length-1], a.items[a.items.length-1]));
+    list = gs.map(g => {
+      const c = g.items.filter(e => e.kind === 'conversation').length, k = g.items.length - c;
+      const first = g.items[0].date, last = g.items[g.items.length-1].date;
+      return `<div class="alog-group">
+        <div class="alog-group-head">
+          <span class="alog-name">${escape(g.name)}</span>
+          ${k ? `<span class="alog-kind k-contract" style="font-size:10.5px"><i class="ti ti-file-text" style="font-size:10px"></i> contract sent</span>` : ''}
+          <span class="alog-group-meta">${c} conversation${c===1?'':'s'}${k?` · ${k} contract${k===1?'':'s'}`:''} ·
+            ${first === last ? fmt(first) : `${fmt(first)} to ${fmt(last)}`}</span>
+        </div>
+        ${g.items.map(e => row(e, true)).join('')}
+      </div>`;
+    }).join('');
+  }else{
+    // One card per day, newest day first, entries in time order within it.
+    const days = new Map();
+    entries.forEach(e => { if(!days.has(e.date)) days.set(e.date, []); days.get(e.date).push(e); });
+    list = [...days.entries()].sort((a,b) => b[0].localeCompare(a[0])).map(([d, items]) => {
+      items.sort(byTime);
+      const c = items.filter(e => e.kind === 'conversation').length, k = items.length - c;
+      const ms = sessions.filter(s => s.date === d).reduce((t,s) => t + sessionMs(s), 0);
+      return `<div class="alog-group">
+        <div class="alog-group-head">
+          <button type="button" class="alog-name alog-day-link" onclick="alogJumpToDay('${d}')" title="Open this day">${fmtDayShort(d)}</button>
+          <span class="alog-group-meta">${c} conversation${c===1?'':'s'}${k?` · ${k} contract${k===1?'':'s'}`:''}${ms?` · ${fmtDuration(ms)} on the phones`:''}</span>
+        </div>
+        ${items.map(e => row(e, false)).join('')}
+      </div>`;
+    }).join('');
+  }
+
+  return `<div class="alog-period">
+  <div class="lg-stats alog-stats-5">
+    <div class="lg-stat"><div class="lg-stat-num">${convos.toLocaleString()}</div><div class="lg-stat-label">Conversations</div></div>
+    <div class="lg-stat"><div class="lg-stat-num">${contracts.toLocaleString()}</div><div class="lg-stat-label">Contracts sent</div></div>
+    <div class="lg-stat"><div class="lg-stat-num">${contacts.toLocaleString()}</div><div class="lg-stat-label">People talked to</div></div>
+    <div class="lg-stat"><div class="lg-stat-num">${totalMs ? fmtDuration(totalMs) : '0'}</div><div class="lg-stat-label">On the phones</div></div>
+    <div class="lg-stat"><div class="lg-stat-num">${activeDays ? (convos/activeDays).toFixed(1) : '0'}</div><div class="lg-stat-label">Convos / active day</div></div>
+  </div>
+
+  ${chart}
+
+  <div class="alog-period-tools">
+    ${alogSearchBox('Search names and notes')}
+    <select class="filter-select" onchange="setAlogKindFilter(this.value)">
+      <option value="all" ${kindF==='all'?'selected':''}>All entries</option>
+      <option value="conversation" ${kindF==='conversation'?'selected':''}>Conversations only</option>
+      <option value="contract" ${kindF==='contract'?'selected':''}>Contracts only</option>
+    </select>
+    <div class="alog-seg">
+      <button type="button" class="${group==='contact'?'active':''}" onclick="setAlogGroup('contact')">By person</button>
+      <button type="button" class="${group==='day'?'active':''}" onclick="setAlogGroup('day')">By day</button>
+    </div>
+  </div>
+
+  ${entries.length ? list + `<div class="empty" id="alog-search-none" style="display:none"><i class="ti ti-search"></i><h3>No matches</h3><p>Nothing in this period matches that search.</p></div>`
+    : `<div class="empty"><i class="ti ti-notebook"></i><h3>Nothing logged from ${fmt(r.from)} to ${fmt(r.to)}</h3>
+        <p>Pick a longer period, or switch to Day to log conversations.</p></div>`}
+  <p class="alog-period-note"><i class="ti ti-info-circle"></i> To log a new conversation, switch to Day.</p>
+  </div>`;
+}
+
+/* ---- Lead Generation over a period ---- */
+function renderLeadGenRange(r, viewUser, mine){
+  const rows = state.campaignSends.filter(c => alogInRange(c.date, r) && mine(c));
+  const sms = rows.reduce((t,c) => t + (Number(c.smsCount)||0), 0);
+  const activeDays = new Set(rows.map(c => c.date)).size;
+  const userName_ = id => (state.users.find(u=>u.id===id)||{}).name || '';
+
+  // County breakdown: campaigns, texts (a campaign's texts are credited to
+  // each county it went to, since the split isn't recorded) and last send.
+  const county = new Map();
+  rows.forEach(c => (c.counties||[]).forEach(n => {
+    const k = n.trim().toLowerCase(); if(!k) return;
+    if(!county.has(k)) county.set(k, {name:n.trim(), sends:0, sms:0, last:''});
+    const x = county.get(k); x.sends++; x.sms += Number(c.smsCount)||0; if(c.date > x.last) x.last = c.date;
+  }));
+  const counties = [...county.values()].sort((a,b) => b.sends - a.sends || b.sms - a.sms || a.name.localeCompare(b.name));
+
+  const smsBy = new Map(); rows.forEach(c => smsBy.set(c.date, (smsBy.get(c.date)||0) + (Number(c.smsCount)||0)));
+  const chart = alogBars(r, [{name:'SMS', cls:'is-a', by:smsBy}], 'SMS');
+
+  const days = new Map();
+  rows.forEach(c => { if(!days.has(c.date)) days.set(c.date, []); days.get(c.date).push(c); });
+  const list = [...days.entries()].sort((a,b) => b[0].localeCompare(a[0])).map(([d, items]) => {
+    items.sort((a,b) => (a.sentAt||'').localeCompare(b.sentAt||''));
+    const s = items.reduce((t,c) => t + (Number(c.smsCount)||0), 0);
+    return `<div class="alog-group">
+      <div class="alog-group-head">
+        <button type="button" class="alog-name alog-day-link" onclick="alogJumpToDay('${d}')" title="Open this day">${fmtDayShort(d)}</button>
+        <span class="alog-group-meta">${items.length} campaign${items.length===1?'':'s'} · ${s.toLocaleString()} SMS</span>
+      </div>
+      ${items.map(c => `
+        <div class="alog-entry lg-entry" data-q="${escape([...(c.counties||[]), c.notes, userName_(c.userId), fmtDayShort(c.date)].join(' ').toLowerCase())}">
+          <span class="alog-time">${fmtClock(c.sentAt)}</span>
+          <span class="lg-sms-pill"><i class="ti ti-message" style="font-size:11px"></i> ${(Number(c.smsCount)||0).toLocaleString()} SMS</span>
+          <span class="lg-entry-body">
+            <span class="lg-entry-counties">${(c.counties||[]).map(n=>`<span class="lg-chip is-static">${escape(n)}</span>`).join('')}</span>
+            ${c.notes?`<span class="alog-note">${escape(c.notes)}</span>`:''}
+          </span>
+          ${!viewUser && userName_(c.userId) ? `<span class="alog-who">${escape(userName_(c.userId))}</span>` : ''}
+          <button class="icon-btn" title="Edit" onclick="editCampaignSend('${c.id}')">${ICON_EDIT}</button>
+          <button class="icon-btn" title="Delete" onclick="deleteCampaignSend('${c.id}')">${ICON_DELETE}</button>
+        </div>`).join('')}
+    </div>`;
+  }).join('');
+
+  return `<div class="alog-period">
+  <div class="lg-stats alog-stats-5">
+    <div class="lg-stat"><div class="lg-stat-num">${sms.toLocaleString()}</div><div class="lg-stat-label">SMS sent</div></div>
+    <div class="lg-stat"><div class="lg-stat-num">${rows.length.toLocaleString()}</div><div class="lg-stat-label">Campaigns</div></div>
+    <div class="lg-stat"><div class="lg-stat-num">${counties.length}</div><div class="lg-stat-label">Counties hit</div></div>
+    <div class="lg-stat"><div class="lg-stat-num">${activeDays} / ${alogDayCount(r)}</div><div class="lg-stat-label">Days with sends</div></div>
+    <div class="lg-stat"><div class="lg-stat-num">${activeDays ? Math.round(sms/activeDays).toLocaleString() : '0'}</div><div class="lg-stat-label">SMS / send day</div></div>
+  </div>
+
+  ${chart}
+
+  ${counties.length ? `<div class="alog-group alog-county-table">
+    <div class="alog-group-head">
+      <span class="alog-name">By county</span>
+      <span class="alog-group-meta">most campaigns first · texts counted for every county a campaign went to</span>
+    </div>
+    <div class="alog-ct-row alog-ct-head"><span>County</span><span>Campaigns</span><span>SMS</span><span>Last sent</span></div>
+    ${counties.map(x => `<div class="alog-ct-row" data-q="${escape(x.name.toLowerCase())}">
+      <span class="alog-ct-name">${escape(x.name)}</span>
+      <span>${x.sends}</span><span>${x.sms.toLocaleString()}</span><span>${fmt(x.last)}</span>
+    </div>`).join('')}
+  </div>` : ''}
+
+  ${rows.length ? `<div class="alog-period-tools">${alogSearchBox('Search counties and notes')}</div>` + list
+      + `<div class="empty" id="alog-search-none" style="display:none"><i class="ti ti-search"></i><h3>No matches</h3><p>No campaign in this period matches that search.</p></div>`
+    : `<div class="empty"><i class="ti ti-speakerphone"></i><h3>No campaigns logged from ${fmt(r.from)} to ${fmt(r.to)}</h3>
+        <p>Pick a longer period, or switch to Day to log a campaign.</p></div>`}
+  <p class="alog-period-note"><i class="ti ti-info-circle"></i> To log a new campaign, switch to Day.</p>
+  </div>`;
 }
 
 /* =========================================================
