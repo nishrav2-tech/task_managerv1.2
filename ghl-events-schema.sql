@@ -1479,3 +1479,140 @@ begin
   ));
 end;
 $$;
+
+-- ---------------------------------------------------------
+-- lead_engagement_stats(from_date, to_date) — ADDED 2026-12-12
+--
+-- Backs the "Initial Lead Engagement" tile and the "Effort to reach"
+-- rows in the Avg time to first contact breakdown. Live, for whatever
+-- range the KPI tracker has selected, same pattern as
+-- avg_touches_before_lost / avg_touches_before_deal.
+--
+-- A "touch" here is one of OUR outbound calls or texts (direction =
+-- 'outbound', TYPE_CALL or TYPE_SMS). The seller's replies don't count.
+-- Each lead's clock starts at its OpportunityCreate in Lead --> Contract.
+--
+--   priority_leads / priority_avg_touches
+--   call_ready_leads / call_ready_avg_touches
+--     Leads CREATED in the range that have ever been in the "Priority
+--     Offer Ready" / "Call Ready" stage (moved there, or created straight
+--     into it). For each, our outbound touches in the first 72 hours after
+--     creation, averaged. Leads whose 72 hours aren't over yet are left out,
+--     so a lead created this morning doesn't drag the average down.
+--
+--   reached_leads / avg_touches_to_contact / avg_calls_to_contact
+--     Leads whose FIRST REACH falls in the range — the same moment and the
+--     same bucketing as Avg time to first contact (a call either way over
+--     15 seconds, or an inbound text). For each, our outbound calls+texts
+--     from creation up to and including that moment, and separately just
+--     the outbound calls, averaged. The call that finally connects counts
+--     as an attempt.
+-- ---------------------------------------------------------
+create or replace function lead_engagement_stats(from_date date, to_date date)
+returns table (
+  priority_leads          bigint,
+  priority_avg_touches    numeric,
+  call_ready_leads        bigint,
+  call_ready_avg_touches  numeric,
+  reached_leads           bigint,
+  avg_touches_to_contact  numeric,
+  avg_calls_to_contact    numeric
+)
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  PIPE_LEAD_TO_CONTRACT constant text := '9wvdoIQrdKYrmeAnfod6';
+  STAGE_PRIORITY_OFFER  constant text := 'eaf42c26-3d83-4bc1-bf20-f4974f0bf741';
+  STAGE_CALL_READY      constant text := '03fee1af-2b27-4864-b5a2-c1cfb058af9c';
+  win_start timestamptz := from_date::timestamptz;
+  win_end   timestamptz := (to_date + 1)::timestamptz;
+begin
+  return query
+  with leads as (
+    select opportunity_id, contact_id, min(occurred_at) as created_at
+    from ghl_events
+    where event_type = 'OpportunityCreate'
+      and pipeline_id = PIPE_LEAD_TO_CONTRACT
+      and contact_id is not null
+    group by opportunity_id, contact_id
+  ),
+  stage_hits as (
+    select distinct opportunity_id, stage_id
+    from ghl_events
+    where event_type in ('OpportunityStageUpdate', 'OpportunityCreate')
+      and pipeline_id = PIPE_LEAD_TO_CONTRACT
+      and stage_id in (STAGE_PRIORITY_OFFER, STAGE_CALL_READY)
+  ),
+  outbound as (
+    select contact_id, occurred_at, message_type
+    from ghl_events
+    where event_type in ('OutboundMessage', 'InboundMessage')
+      and direction = 'outbound'
+      and message_type in ('TYPE_CALL', 'TYPE_SMS')
+      and contact_id is not null
+  ),
+  -- Created in range, 72 hours already elapsed.
+  cohort as (
+    select l.* from leads l
+    where l.created_at >= win_start and l.created_at < win_end
+      and l.created_at + interval '3 days' <= now()
+  ),
+  first3 as (
+    select c.opportunity_id,
+           (select count(*) from outbound o
+             where o.contact_id = c.contact_id
+               and o.occurred_at >= c.created_at
+               and o.occurred_at <  c.created_at + interval '3 days') as touches
+    from cohort c
+  ),
+  pri as (
+    select f.touches from first3 f
+    join stage_hits s on s.opportunity_id = f.opportunity_id and s.stage_id = STAGE_PRIORITY_OFFER
+  ),
+  cr as (
+    select f.touches from first3 f
+    join stage_hits s on s.opportunity_id = f.opportunity_id and s.stage_id = STAGE_CALL_READY
+  ),
+  first_reach as (
+    select l.opportunity_id, l.contact_id, l.created_at, min(e.occurred_at) as reached_at
+    from leads l
+    join ghl_events e
+      on e.contact_id = l.contact_id
+     and e.occurred_at >= l.created_at
+     and (
+       (e.event_type = 'OutboundMessage' and e.message_type = 'TYPE_CALL'
+         and coalesce(e.call_duration_secs, 0) > 15)
+       or (e.event_type = 'InboundMessage' and e.direction = 'inbound'
+             and e.message_type = 'TYPE_SMS')
+       or (e.event_type = 'InboundMessage' and e.direction = 'inbound'
+             and e.message_type = 'TYPE_CALL' and coalesce(e.call_duration_secs, 0) > 15)
+     )
+    group by l.opportunity_id, l.contact_id, l.created_at
+  ),
+  reached as (
+    select r.opportunity_id,
+           count(o.*) as touches,
+           count(o.*) filter (where o.message_type = 'TYPE_CALL') as calls
+    from first_reach r
+    left join outbound o
+      on o.contact_id = r.contact_id
+     and o.occurred_at >= r.created_at
+     and o.occurred_at <= r.reached_at
+    where r.reached_at >= win_start and r.reached_at < win_end
+    group by r.opportunity_id
+  )
+  select
+    (select count(*) from pri),
+    (select coalesce(round(avg(touches), 2), 0) from pri),
+    (select count(*) from cr),
+    (select coalesce(round(avg(touches), 2), 0) from cr),
+    (select count(*) from reached),
+    (select coalesce(round(avg(touches), 2), 0) from reached),
+    (select coalesce(round(avg(calls), 2), 0) from reached);
+end;
+$$;
+
+revoke all on function lead_engagement_stats(date, date) from public;
+grant execute on function lead_engagement_stats(date, date) to anon, authenticated;

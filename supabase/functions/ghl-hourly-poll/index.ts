@@ -9,13 +9,17 @@ const GHL_BASE = "https://services.leadconnectorhq.com";
 const GHL_API_VERSION = "2021-07-28";
 const FIELD_CONTRACT_STATUS = "SsD1lNNGo0UKFQG0K4Ti";
 const FIELD_LEAD_NOTES = "u19ve7mWJJUctzbrAqZ7";
-// SMS Reply At -- added 2026-08-16, fed by the SC->GHL Zap's "Add/Update
-// Contact" action (free-plan-compatible, no Code/Webhooks steps needed).
-// Holds the full comma-joined Message History Date list as raw text;
-// refresh_sc_process_kpis() parses it to compute processing-time lag
-// against this same contact's dateAdded, entirely in SQL -- see
-// ghl-events-schema.sql.
-const FIELD_SMS_REPLY_AT = "u6uszYSPjmajNbSS2NbF";
+// SMS Reply At -- fed by the SC->GHL Zap's "Add/Update Contact" action with
+// the raw comma-joined Message History Date list; refresh_sc_process_kpis()
+// parses it in SQL. CHANGED 2026-11-24: the original field
+// (u6uszYSPjmajNbSS2NbF) was deleted in GHL and recreated in the
+// "Utopian CRM KPIs + Tracking" folder with the same key. The id is now
+// looked up by fieldKey on every run (resolveSmsReplyAtField), so a future
+// re-creation keeps working with no code change. The old id is only a
+// fallback if the lookup fails.
+const SMS_REPLY_AT_KEY = "contact.sms_reply_at";
+const FIELD_SMS_REPLY_AT_FALLBACK = "u6uszYSPjmajNbSS2NbF";
+let FIELD_SMS_REPLY_AT = FIELD_SMS_REPLY_AT_FALLBACK;
 // Zillow Listing -- Closing and Marketing section. Set as a secret
 // (GHL_FIELD_ZILLOW_LISTING) rather than hardcoded like the fields above,
 // since the id wasn't known at the time this was written: run
@@ -33,6 +37,23 @@ const FIELD_ZILLOW_LISTING = Deno.env.get("GHL_FIELD_ZILLOW_LISTING") || "";
    ghl_merge_opportunities): the page goes in, and only rows that actually
    changed are written and come back. An unchanged page returns "[]". */
 
+/* FIXED 2026-12-12 -- two conversation-sync bugs.
+   1. From 2026-11-26 every conversation insert failed with PostgREST
+      "All object keys must match": JSON.stringify drops keys whose value is
+      undefined, so one message missing e.g. messageType gave that row fewer
+      keys than the rest and the whole batch was rejected -- and because the
+      conversation state is only saved after the insert, the same batch failed
+      every run. No calls or texts were recorded for 16 days. sbInsert now
+      gives every row the full key set, with null for anything missing.
+   2. An outbound call fetched while it was still ringing was stored with no
+      duration and never looked at again (the conversation was marked seen),
+      so ~115 real calls since June never counted as conversations. A
+      conversation whose newest unseen message is a call still in progress is
+      now skipped until the call finishes; ?stage=repair re-reads the calls
+      already stored mid-ring. */
+const IN_PROGRESS_CALL = new Set(["ringing", "in-progress", "initiated", "queued"]);
+const IN_PROGRESS_MAX_AGE_MS = 3 * 60 * 60 * 1000; // give up waiting after 3 hours
+
 const UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 " +
   "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
@@ -41,6 +62,7 @@ const FETCH_TIMEOUT_MS = 12_000;
 const OPP_BUDGET_MS = 25_000;
 const CONTACT_BUDGET_MS = 55_000;
 const CONVO_SCAN_BUDGET_MS = 85_000;
+const REPAIR_BUDGET_MS = 120_000;
 
 async function ghlGet(path: string) {
   const res = await fetch(`${GHL_BASE}${path}`, {
@@ -58,11 +80,35 @@ async function ghlGet(path: string) {
   return res.json();
 }
 
+// Finds the current id of the SMS Reply At contact field by its key.
+async function resolveSmsReplyAtField() {
+  const data = await ghlGet(`/locations/${GHL_LOCATION_ID}/customFields?model=contact`);
+  const fields: Array<Record<string, unknown>> = data.customFields ?? [];
+  const f = fields.find((x) => x.fieldKey === SMS_REPLY_AT_KEY);
+  if (f?.id) {
+    FIELD_SMS_REPLY_AT = String(f.id);
+    return { id: FIELD_SMS_REPLY_AT, source: "lookup" };
+  }
+  return { id: FIELD_SMS_REPLY_AT, source: "fallback (key not found)" };
+}
+
 const sbHeaders = () => ({
   "content-type": "application/json",
   apikey: SERVICE_ROLE_KEY!,
   authorization: `Bearer ${SERVICE_ROLE_KEY}`,
 });
+
+// PostgREST bulk inserts require every object to carry the same keys. Fill
+// any key a row lacks (or holds as undefined) with null. See FIXED 2026-12-12.
+function uniformRows(rows: Record<string, unknown>[]) {
+  const keys = new Set<string>();
+  rows.forEach((r) => Object.keys(r).forEach((k) => keys.add(k)));
+  return rows.map((r) => {
+    const out: Record<string, unknown> = {};
+    keys.forEach((k) => { out[k] = r[k] === undefined ? null : r[k]; });
+    return out;
+  });
+}
 
 async function sbInsert(table: string, rows: Record<string, unknown>[]) {
   if (rows.length === 0) return;
@@ -70,7 +116,7 @@ async function sbInsert(table: string, rows: Record<string, unknown>[]) {
     method: "POST",
     signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     headers: { ...sbHeaders(), prefer: "return=minimal" },
-    body: JSON.stringify(rows),
+    body: JSON.stringify(uniformRows(rows)),
   });
   if (!res.ok) throw new Error(`Insert into ${table} failed: ${res.status} ${await res.text()}`);
 }
@@ -81,7 +127,7 @@ async function sbUpsert(table: string, rows: Record<string, unknown>[], onConfli
     method: "POST",
     signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     headers: { ...sbHeaders(), prefer: "resolution=merge-duplicates,return=minimal" },
-    body: JSON.stringify(rows),
+    body: JSON.stringify(uniformRows(rows)),
   });
   if (!res.ok) throw new Error(`Upsert into ${table} failed: ${res.status} ${await res.text()}`);
 }
@@ -144,6 +190,19 @@ function zillowListingUrl(customFields: Array<{ id?: string; value?: unknown }>)
   const f = customFields?.find((x) => x.id === FIELD_ZILLOW_LISTING);
   const v = typeof f?.value === "string" ? f.value.trim() : "";
   return v.length > 0 ? v : null;
+}
+
+function callMeta(m: Record<string, unknown>) {
+  return (m.meta as Record<string, unknown>)?.call as Record<string, unknown> | undefined;
+}
+
+function callStillInProgress(m: Record<string, unknown>): boolean {
+  const call = callMeta(m);
+  if (!call) return false;
+  const status = String(call.status ?? m.status ?? "").toLowerCase();
+  if (!IN_PROGRESS_CALL.has(status)) return false;
+  const added = new Date(m.dateAdded as string).getTime();
+  return Number.isNaN(added) || Date.now() - added < IN_PROGRESS_MAX_AGE_MS;
 }
 
 async function pollOpportunities(startedAt: number) {
@@ -342,7 +401,7 @@ async function pollConversations(startedAt: number) {
 
   const data = await ghlGet(`/conversations/search?locationId=${GHL_LOCATION_ID}&limit=100`);
   const convos: Array<Record<string, unknown>> = data.conversations ?? [];
-  if (convos.length === 0) return { count: 0, scanned: 0, skipped: 0, ranOutOfTime: false, totalConvos: 0 };
+  if (convos.length === 0) return { count: 0, scanned: 0, skipped: 0, deferred: 0, ranOutOfTime: false, totalConvos: 0 };
 
   // Only the state for the conversations in this batch -- it used to pull the
   // whole table (limit 10000) on every run.
@@ -357,6 +416,7 @@ async function pollConversations(startedAt: number) {
 
   let scanned = 0;
   let skipped = 0;
+  let deferred = 0;
   let ranOutOfTime = false;
 
   for (const convo of convos) {
@@ -387,24 +447,33 @@ async function pollConversations(startedAt: number) {
     scanned++;
     if (!Array.isArray(msgs) || msgs.length === 0) continue;
 
-    let newestSeenId: string | undefined;
+    // Messages come newest first; take everything newer than what we saw last.
+    const fresh: Array<Record<string, unknown>> = [];
     for (const m of msgs) {
-      const msgId = m.id as string;
-      if (!newestSeenId) newestSeenId = msgId;
-      if (msgId === prev?.last_message_id) break;
+      if ((m.id as string) === prev?.last_message_id) break;
+      fresh.push(m);
+    }
+    // A call still ringing has no duration yet. Leave the whole conversation
+    // unseen this run so it's re-read once the call has finished.
+    if (fresh.some(callStillInProgress)) {
+      deferred++;
+      continue;
+    }
 
-      const call = (m.meta as Record<string, unknown>)?.call as Record<string, unknown> | undefined;
+    for (const m of fresh) {
+      const call = callMeta(m);
       events.push({
         event_type: (m.direction === "inbound" ? "InboundMessage" : "OutboundMessage"),
-        occurred_at: m.dateAdded,
-        contact_id: convo.contactId,
-        message_type: m.messageType ?? m.type,
-        direction: m.direction,
+        occurred_at: m.dateAdded ?? null,
+        contact_id: (convo.contactId as string) ?? (m.contactId as string) ?? null,
+        message_type: m.messageType ?? m.type ?? null,
+        direction: m.direction ?? null,
         call_duration_secs: typeof call?.duration === "number" ? call.duration : null,
         raw: m,
       });
     }
 
+    const newestSeenId = msgs[0]?.id as string | undefined;
     if (newestSeenId) {
       stateUpserts.push({
         conversation_id: convoId,
@@ -421,7 +490,39 @@ async function pollConversations(startedAt: number) {
 
   await sbInsert("ghl_events", events);
   await sbUpsert("ghl_conversation_state", stateUpserts, "conversation_id");
-  return { count: events.length, scanned, skipped, ranOutOfTime, totalConvos: convos.length };
+  return { count: events.length, scanned, skipped, deferred, ranOutOfTime, totalConvos: convos.length };
+}
+
+// One-off repair (?stage=repair): re-reads calls stored while still ringing
+// and fills in their real duration and final status. Not run on the schedule.
+async function repairRingingCalls(startedAt: number) {
+  const rows: Array<{ id: string; msg_id: string; occurred_at: string }> = await sbSelect(
+    "ghl_events",
+    "select=id,msg_id:raw->>id,occurred_at&message_type=eq.TYPE_CALL" +
+      "&raw->meta->call->>status=in.(ringing,in-progress,initiated,queued)&order=occurred_at.desc&limit=400",
+  );
+  let fixed = 0, stillOpen = 0, failed = 0, ranOutOfTime = false;
+  const dates = new Set<string>();
+  for (const r of rows) {
+    if (Date.now() - startedAt > REPAIR_BUDGET_MS) { ranOutOfTime = true; break; }
+    if (!r.msg_id) { failed++; continue; }
+    try {
+      const data = await ghlGet(`/conversations/messages/${r.msg_id}`);
+      const m = (data.message ?? data) as Record<string, unknown>;
+      const call = callMeta(m);
+      const status = String(call?.status ?? m.status ?? "").toLowerCase();
+      if (IN_PROGRESS_CALL.has(status) || !status) { stillOpen++; continue; }
+      await sbPatchById("ghl_events", r.id, {
+        call_duration_secs: typeof call?.duration === "number" ? call.duration : null,
+        raw: m,
+      });
+      fixed++;
+      dates.add(new Intl.DateTimeFormat("en-CA", { timeZone: TIMEZONE }).format(new Date(r.occurred_at)));
+    } catch (_err) {
+      failed++;
+    }
+  }
+  return { candidates: rows.length, fixed, stillOpen, failed, ranOutOfTime, datesTouched: [...dates].sort() };
 }
 
 async function runRollup(dateStr: string) {
@@ -451,6 +552,17 @@ Deno.serve(async (req: Request) => {
   const runAll = !stage;
   result.stage = stage ?? "all";
 
+  if (stage === "repair") {
+    try {
+      result.repair = await repairRingingCalls(startedAt);
+    } catch (err) {
+      result.ok = false;
+      result.repairError = String(err);
+    }
+    result.elapsedMs = Date.now() - startedAt;
+    return new Response(JSON.stringify(result), { status: 200, headers: { "content-type": "application/json" } });
+  }
+
   if (runAll || stage === "opportunities") {
     try {
       result.opportunities = await pollOpportunities(startedAt);
@@ -460,6 +572,11 @@ Deno.serve(async (req: Request) => {
   }
 
   if (runAll || stage === "contacts") {
+    try {
+      result.smsReplyAtField = await resolveSmsReplyAtField();
+    } catch (err) {
+      result.smsReplyAtField = { id: FIELD_SMS_REPLY_AT, source: "fallback", error: String(err) };
+    }
     try {
       result.contacts = await pollContacts(startedAt);
     } catch (err) {

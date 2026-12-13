@@ -2359,6 +2359,9 @@ button.prop-agent-stale{cursor:pointer;font-family:inherit}
   .alog-bars-plot{gap:1px}.alog-bars-axis{gap:1px}
   .alog-ct-row{padding:8px 10px;gap:6px}
 }
+
+/* ---- KPI paired tile title (2026-12-12) ---- */
+.kpi-pair-title{font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--accent);padding:12px 16px 0}
 </style>
 </head>
 <body>
@@ -2907,7 +2910,7 @@ const StorageAdapter = {
       const results = await Promise.all(
         Array.from({length: pages}, (_, i) => this.supabase
           .from('kpi_entries').select(COLS)
-          .order('log_date',{ascending:false})
+          .order('log_date',{ascending:false}).order('id',{ascending:true})
           .range(i*PAGE, i*PAGE + PAGE - 1))
       );
       const bad = results.find(r => r.error);
@@ -2928,7 +2931,7 @@ const StorageAdapter = {
     this.assertConnected();
     const {data, error} = await this.fetchAllRows(() => this.supabase
       .from('kpi_entries').select('id,metric_key,log_date,value')
-      .gte('log_date', fromDate).order('log_date',{ascending:false}));
+      .gte('log_date', fromDate).order('log_date',{ascending:false}).order('id',{ascending:true}));
     if(error) throw error;
     return (data||[]).map(this.fromDb.kpiEntries);
   },
@@ -9369,6 +9372,21 @@ const KPI_DEFS = [
    pairWith:'firstAttempt7',
    calc:{type:'avg', total:'firstContactHrs', count:'firstContactCount'},
    source:'GoHighLevel: hours from a lead being created to the first time that lead actually engaged — an outbound call lasting over 15 seconds, or any inbound message back. Averaged per lead across the selected range.'},
+  // ADDED 2026-12-12: Initial Lead Engagement. Of the leads created in the
+  // selected range that have ever been Priority Offer Ready / Call Ready, how
+  // many outbound calls+texts each got in its first 3 days. Live via the
+  // lead_engagement_stats(from, to) RPC; leads still inside their first 3
+  // days are left out until their window closes.
+  {key:'priorityTouch3d', section:'leadConv',label:'Priority leads · avg touchpoints, first 3 days', win:7, unit:'num', dir:'up',
+   pairWith:'callReadyTouch3d', pairTitle:'Initial Lead Engagement',
+   calc:{type:'engagement', field:'priority_avg_touches', count:'priority_leads',
+         cohort:'Priority leads created in this range (first 3 days complete)'},
+   source:'GoHighLevel, live: leads created in the selected range that have ever been in the "Priority Offer Ready" stage. For each, our outbound calls and texts in the 72 hours after the lead was created, averaged. Leads less than 3 days old are left out until their window is complete.'},
+  {key:'callReadyTouch3d', section:'leadConv',label:'Call Ready leads · avg touchpoints, first 3 days', win:7, unit:'num', dir:'up',
+   pairedInto:'priorityTouch3d',
+   calc:{type:'engagement', field:'call_ready_avg_touches', count:'call_ready_leads',
+         cohort:'Call Ready leads created in this range (first 3 days complete)'},
+   source:'GoHighLevel, live: leads created in the selected range that have ever been in the "Call Ready" stage. For each, our outbound calls and texts in the 72 hours after the lead was created, averaged. Leads less than 3 days old are left out until their window is complete.'},
   {key:'firstAttempt7',  section:'leadConv',label:'Avg time to first attempt', win:7,  unit:'hrs',   dir:'down',
    pairedInto:'firstContact7',
    calc:{type:'avg', total:'firstAttemptHrs', count:'firstAttemptCount'},
@@ -9791,6 +9809,42 @@ function getLostTouchAvg(from, to){
   return null; // still loading — kpiValueOver treats this as "no data yet"
 }
 
+/* ---- Live lead engagement (ADDED 2026-12-12) ----------------------------
+   One RPC, lead_engagement_stats(from, to), backs the Initial Lead
+   Engagement tile and the "Effort to reach" rows in the Avg time to first
+   contact breakdown. Same cache states as getLostTouchAvg.                 */
+const _engageCache = {};
+function getLeadEngagement(from, to){
+  if(!from || !to) return null;
+  const key = from + '_' + to;
+  const cached = _engageCache[key];
+  if(cached === 'pending') return null;
+  if(cached !== undefined) return cached;
+  fetchLeadEngagement(from, to);
+  return null;
+}
+const _engagePromises = {};
+function fetchLeadEngagement(from, to){
+  const key = from + '_' + to;
+  const cached = _engageCache[key];
+  if(cached !== undefined && cached !== 'pending') return Promise.resolve(cached);
+  if(_engagePromises[key]) return _engagePromises[key];
+  _engageCache[key] = 'pending';
+  _engagePromises[key] = StorageAdapter.supabase.rpc('lead_engagement_stats', {from_date: from, to_date: to})
+    .then(({data, error}) => {
+      if(error){ console.warn('lead_engagement_stats rpc failed', error.message); return null; }
+      return (data && data[0]) || null;
+    })
+    .catch(err => { console.warn('lead_engagement_stats rpc failed', err); return null; })
+    .then(row => {
+      _engageCache[key] = row;
+      delete _engagePromises[key];
+      if(row) app.requestRender();
+      return row;
+    });
+  return _engagePromises[key];
+}
+
 /* ---- Live "avg touches before Deal Made" (ADDED 2026-08-17) ------------
    Same shape as getLostTouchAvg above, mirrored to the other end of the
    pipeline: of the leads whose first-ever entry into Deal Closed! falls in
@@ -9903,6 +9957,11 @@ function kpiValueOver(def, from, to){
     // zero, not missing data — the RPC returns 0 server-side.
     return Number(row.avg_touches);
   }
+  if(c.type === 'engagement'){
+    const row = getLeadEngagement(from, to);
+    if(!row) return null;
+    return Number(row[c.field]) || 0;
+  }
   if(c.type === 'purchaseStageAvg'){
     const row = getPurchaseStageAvgs(from, to);
     if(!row) return null;
@@ -9944,6 +10003,10 @@ function kpiHasData(def, days, anchor){
     const row = getDealTouchAvg(w.from, w.to);
     return !!row && Number(row.deals_closed) > 0;
   }
+  if(def.calc.type === 'engagement'){
+    const row = getLeadEngagement(w.from, w.to);
+    return !!row && Number(row[def.calc.count]) > 0;
+  }
   if(def.calc.type === 'purchaseStageAvg'){
     const row = getPurchaseStageAvgs(w.from, w.to);
     return !!row && row[def.calc.field] !== null && row[def.calc.field] !== undefined;
@@ -9954,7 +10017,7 @@ function kpiHasData(def, days, anchor){
 const kpiComponentKeys = def => def.calc.type === 'sum' ? [def.calc.of]
   : def.calc.type === 'ratio' ? [def.calc.num, def.calc.den]
   : def.calc.type === 'latest' ? [def.calc.of]
-  : (def.calc.type === 'cohortPct' || def.calc.type === 'cohortCount' || def.calc.type === 'lostTouchAvg' || def.calc.type === 'dealTouchAvg' || def.calc.type === 'purchaseStageAvg') ? []
+  : (def.calc.type === 'cohortPct' || def.calc.type === 'cohortCount' || def.calc.type === 'lostTouchAvg' || def.calc.type === 'dealTouchAvg' || def.calc.type === 'purchaseStageAvg' || def.calc.type === 'engagement') ? []
   : [def.calc.total, def.calc.count];
 // Which raw inputs feed a KPI — what the log modal opens to. 'latest',
 // cohortPct/cohortCount, lostTouchAvg, dealTouchAvg, and purchaseStageAvg
@@ -9966,7 +10029,7 @@ const kpiComponentKeys = def => def.calc.type === 'sum' ? [def.calc.of]
 function kpiInputsFor(def){
   const c = def.calc;
   const keys = c.type === 'sum' ? [c.of] : c.type === 'ratio' ? [c.num, c.den]
-    : (c.type === 'latest' || c.type === 'cohortPct' || c.type === 'cohortCount' || c.type === 'lostTouchAvg' || c.type === 'dealTouchAvg' || c.type === 'purchaseStageAvg') ? [] : [c.total, c.count];
+    : (c.type === 'latest' || c.type === 'cohortPct' || c.type === 'cohortCount' || c.type === 'lostTouchAvg' || c.type === 'dealTouchAvg' || c.type === 'purchaseStageAvg' || c.type === 'engagement') ? [] : [c.total, c.count];
   return keys.map(k => KPI_INPUT_BY_KEY[k]).filter(Boolean);
 }
 
@@ -10364,6 +10427,10 @@ function kpiHasDataOver(def, from, to){
   if(def.calc.type === 'dealTouchAvg'){
     const row = getDealTouchAvg(from, to);
     return !!row && Number(row.deals_closed) > 0;
+  }
+  if(def.calc.type === 'engagement'){
+    const row = getLeadEngagement(from, to);
+    return !!row && Number(row[def.calc.count]) > 0;
   }
   if(def.calc.type === 'purchaseStageAvg'){
     const row = getPurchaseStageAvgs(from, to);
@@ -10804,6 +10871,22 @@ function kpiBreakdownRows(def, from, to){
       result: kpiFormat(avg, 'num')
     };
   }
+  if(c.type === 'engagement'){
+    const base = {
+      formula: `${escape(def.label)} = our outbound calls and texts in each lead's first 72 hours after it was created, averaged across every lead in the group below. Leads less than 3 days old are left out until their window is complete.`,
+      editable: false, live: true
+    };
+    const row = getLeadEngagement(from, to);
+    if(!row) return {...base, rows: []};
+    const n = Number(row[c.count]) || 0, avg = Number(row[c.field]) || 0;
+    return {...base,
+      rows: [
+        {label: c.cohort, value: kpiFormat(n, 'count')},
+        {label: 'Avg touchpoints per lead, first 3 days', value: kpiFormat(avg, 'num')}
+      ],
+      result: kpiFormat(avg, 'num')
+    };
+  }
   if(c.type === 'purchaseStageAvg'){
     const STAGE_LABELS = {
       avg_hrs_to_emd:'EMD Confirmed', avg_hrs_to_dd2:'DD Phase II', avg_hrs_to_funding:'Funding',
@@ -10827,6 +10910,28 @@ function kpiBreakdownRows(def, from, to){
     };
   }
   return {formula: '', rows: [], editable: false};
+}
+
+// Rows for the "Effort to reach" block. Drawn from the cache when it's
+// already there; otherwise shown as loading and filled in when the RPC lands.
+function renderReachEffortRows(row){
+  if(row === null || row === undefined || row === 'pending'){
+    return `<div class="kpi-history-row"><span class="kpi-history-date">Loading…</span><span class="kpi-history-val"></span></div>`;
+  }
+  return [
+    ['Leads first reached in this range', kpiFormat(Number(row.reached_leads)||0, 'count')],
+    ['Avg touchpoints to contact', kpiFormat(Number(row.avg_touches_to_contact)||0, 'num')],
+    ['Avg call attempts to contact', kpiFormat(Number(row.avg_calls_to_contact)||0, 'num')],
+  ].map(([l,v]) => `<div class="kpi-history-row"><span class="kpi-history-date">${l}</span><span class="kpi-history-val">${v}</span></div>`).join('');
+}
+function fillReachEffort(from, to){
+  fetchLeadEngagement(from, to).then(row => {
+    const box = document.getElementById('kpi-reach-effort');
+    if(box && box.dataset.range === `${from}_${to}`){
+      box.innerHTML = row ? renderReachEffortRows(row)
+        : `<div class="kpi-history-row"><span class="kpi-history-date">Couldn't load these numbers</span><span class="kpi-history-val">—</span></div>`;
+    }
+  });
 }
 
 function openKpiBreakdown(defKey, from, to, rangeLabel){
@@ -10854,6 +10959,10 @@ function openKpiBreakdown(defKey, from, to, rangeLabel){
           <span class="kpi-history-val">${escape(r.value)}</span>
         </div>`).join('')}
       </div>` : `<div class="kpi-note">No entries in this range yet.</div>`}
+    ${def.key === 'firstContact7' ? `
+      <div class="page-eyebrow" style="margin-top:14px">Effort to reach</div>
+      <div class="form-hint" style="margin-bottom:6px">For leads first reached in this range: our outbound calls and texts from the moment the lead was created up to that first contact, the connecting call included.</div>
+      <div class="kpi-history" id="kpi-reach-effort" data-range="${from}_${to}">${renderReachEffortRows(getLeadEngagement(from, to))}</div>` : ''}
     <div class="page-eyebrow" style="margin-top:14px">Data source</div>
     <div class="form-hint">${escape(def.source || 'Source not documented yet.')}</div>
     <div class="modal-actions">
@@ -10861,6 +10970,7 @@ function openKpiBreakdown(defKey, from, to, rangeLabel){
       ${b.editable ? `<button class="btn btn-primary" onclick="closeModal();openKpiComboForm(KPI_DEFS.find(d=>d.key==='${defKey}'), '${to}')">Log a day's numbers</button>` : ''}
     </div>
   </div>`);
+  if(def.key === 'firstContact7') fillReachEffort(from, to);
 }
 
 function renderKpiTile(def, range){
@@ -10883,7 +10993,8 @@ function renderKpiTile(def, range){
     ondrop="kpiDrop(event,'${def.section}')"`;
 
   if(dual){
-    return `<div class="${tileCls}" ${dnd}>${rendered.map(r => r.html).join('')}</div>`;
+    const title = def.pairTitle ? `<div class="kpi-pair-title">${escape(def.pairTitle)}</div>` : '';
+    return `<div class="${tileCls}${def.pairTitle?' has-pair-title':''}" ${dnd}>${title}${rendered.map(r => r.html).join('')}</div>`;
   }
   return `<div class="${tileCls}" ${dnd} onclick="openKpiBreakdown('${def.key}','${range.from}','${range.to}','${escape(range.label)}')" title="See the numbers behind this KPI · drag to reorder">${rendered[0].inner}</div>`;
 }
