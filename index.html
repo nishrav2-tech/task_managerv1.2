@@ -3244,6 +3244,23 @@ const _crmDayFmt = new Intl.DateTimeFormat('en-CA', {
 });
 const crmDay = (d = new Date()) => _crmDayFmt.format(d);
 const today = () => crmDay();
+/* Clock times follow the same rule as days: always Central, whatever time zone
+   the viewer's computer is in. crmTime reads an instant as a 24h HH:MM in
+   Central; crmTimeToISO turns a typed Central day + HH:MM into an instant.
+   The second pass settles the offset on daylight saving changeover days. */
+const _crmTimeFmt = new Intl.DateTimeFormat('en-GB', {
+  timeZone: CRM_TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+});
+const crmTime = iso => _crmTimeFmt.format(new Date(iso));
+const crmTimeToISO = (date, hm) => {
+  const want = Date.parse(`${date}T${hm}:00Z`);
+  let t = want;
+  for(let i = 0; i < 2; i++){
+    const d = new Date(t);
+    t += want - Date.parse(`${crmDay(d)}T${crmTime(d)}:00Z`);
+  }
+  return new Date(t).toISOString();
+};
 // Calendar arithmetic on a YYYY-MM-DD string. asLocalDate pins to local
 // midnight and isoLocal reads local fields back, so the round trip is
 // timezone-proof — no UTC shift can creep in between the two.
@@ -10379,12 +10396,25 @@ function kpiLastCalendarWeek(){
   d.setDate(d.getDate() - 6);            // and the Sunday that began it
   return {from: isoLocal(d), to};
 }
+// The current calendar week so far: this week's Sunday through today
+// (Central), the in-progress counterpart to "Last week" above.
+function kpiThisCalendarWeek(){
+  const d = crmNow();
+  d.setHours(0,0,0,0);
+  const to = isoLocal(d);
+  d.setDate(d.getDate() - d.getDay());   // Sunday that starts this week
+  return {from: isoLocal(d), to};
+}
 function resolveKpiTrackerRange(){
   const mode = getKpiTrackerRangeMode();
   if(KPI_TRACKER_DAY_MODES[mode]){
     const m = KPI_TRACKER_DAY_MODES[mode];
     const d = shiftDays(getKpiAsOf(), m.offset);
     return {from: d, to: d, label: m.label};
+  }
+  if(mode === 'thisWeek'){
+    const r = kpiThisCalendarWeek();
+    return {from: r.from, to: r.to, label: 'This week'};
   }
   if(mode === 'lastWeek'){
     const r = kpiLastCalendarWeek();
@@ -11125,6 +11155,7 @@ function renderKpiTrackingView(){
       <span class="kpi-range-label"><i class="ti ti-calendar-stats"></i> Range</span>
       ${rangePill('today','Today')}
       ${rangePill('yesterday','Yesterday')}
+      ${rangePill('thisWeek','This week')}
       ${rangePill('7','7 days')}
       ${rangePill('30','30 days')}
       ${rangePill('90','90 days')}
@@ -11146,6 +11177,9 @@ function renderKpiTrackingView(){
         ${getKpiCal().open ? renderKpiRangeCalendar(range) : ''}
       </div>
       <span class="kpi-range-note">${rangeSpanDays} day${rangeSpanDays!==1?'s':''} · ${kpiDaysLogged(range.from, range.to)} logged</span>
+    </div>` : mode === 'thisWeek' ? `
+    <div class="kpi-range">
+      <span class="kpi-range-note">This calendar week so far: Sunday through today (CT).</span>
     </div>` : mode === 'lastWeek' ? `
     <div class="kpi-range">
       <span class="kpi-range-note">Fixed to the most recently completed calendar week (Sunday–Saturday).</span>
@@ -14527,7 +14561,7 @@ function fmtDuration(ms, withSeconds){
   return (h ? `${h}h ` : '') + `${m}m`;
 }
 const fmtClock = iso => iso
-  ? new Date(iso).toLocaleTimeString('en-US',{hour:'numeric', minute:'2-digit'})
+  ? new Date(iso).toLocaleTimeString('en-US',{timeZone:CRM_TZ, hour:'numeric', minute:'2-digit'})
   : '';
 
 async function clockIn(){
@@ -14591,7 +14625,7 @@ async function logActivityEntry(){
   // The time field is a plain HH:MM against the day being viewed, so logging
   // this morning's call at 4pm still lands it at the hour it happened.
   const occurredAt = timeVal
-    ? new Date(`${date}T${timeVal}:00`).toISOString()
+    ? crmTimeToISO(date, timeVal)
     : new Date().toISOString();
 
   const row = {
@@ -14686,7 +14720,7 @@ function editActivityEntry(id){
     <div class="form-row">
       <div class="form-group"><label class="form-label">Who</label>
         <input class="form-input" id="alog-e-name" autocomplete="off" value="${escape(e.contactName)}"></div>
-      <div class="form-group"><label class="form-label">Time</label>
+      <div class="form-group"><label class="form-label">Time (Central)</label>
         <input class="form-input" id="alog-e-time" type="time" value="${lgTimeValue(e.occurredAt)}"></div>
     </div>
     <div class="form-group"><label class="form-label">Type</label>
@@ -14712,7 +14746,7 @@ async function saveActivityEntryEdit(id){
     contactName: name,
     kind: $('#alog-e-kind').value === 'contract' ? 'contract' : 'conversation',
     notes: ($('#alog-e-notes').value || '').trim(),
-    occurredAt: timeVal ? new Date(`${before.date}T${timeVal}:00`).toISOString() : before.occurredAt};
+    occurredAt: timeVal ? crmTimeToISO(before.date, timeVal) : before.occurredAt};
   state.activityEntries[i] = next;
   if(!await saveOne('activityEntries', next)){
     state.activityEntries[i] = before;
@@ -14945,7 +14979,7 @@ function renderLeadConversionLog(date, viewUser, mine, isToday){
              onkeydown="if(event.key==='Enter')logActivityEntry()">
     </div>
     <div class="form-group">
-      <label class="form-label">Time</label>
+      <label class="form-label">Time (Central)</label>
       <input class="form-input" id="alog-time" type="time">
     </div>
     <div class="form-group">
@@ -15379,14 +15413,10 @@ function lgCountyKey(e){
 // back-filling yesterday with no time would stamp it with this minute on the
 // wrong day, so a past day asks for the time instead.
 function lgSentAt(date, timeVal){
-  if(timeVal) return new Date(`${date}T${timeVal}:00`).toISOString();
+  if(timeVal) return crmTimeToISO(date, timeVal);
   return date === today() ? new Date().toISOString() : null;
 }
-const lgTimeValue = iso => {
-  if(!iso) return '';
-  const d = new Date(iso);
-  return `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
-};
+const lgTimeValue = iso => iso && !isNaN(new Date(iso)) ? crmTime(iso) : '';
 
 async function logCampaignSend(){
   const who = state.activeUserId;
@@ -15430,7 +15460,7 @@ function editCampaignSend(id){
       <button class="icon-btn" onclick="closeSubModal()"><i class="ti ti-x"></i></button>
     </div>
     <div class="form-row">
-      <div class="form-group"><label class="form-label">Time sent</label>
+      <div class="form-group"><label class="form-label">Time sent (Central)</label>
         <input class="form-input" id="lge-time" type="time" value="${lgTimeValue(c.sentAt)}"></div>
       <div class="form-group"><label class="form-label">SMS sent</label>
         <input class="form-input" id="lge-sms" type="number" min="0" step="1" value="${Number(c.smsCount)||0}"></div>
@@ -15455,7 +15485,7 @@ async function saveCampaignSendEdit(id){
   if(isNaN(smsCount) || smsCount < 0) return toast('Enter how many SMS were sent','err');
   const timeVal = $('#lge-time').value || '';
   const next = {...before, counties, smsCount,
-    sentAt: timeVal ? new Date(`${before.date}T${timeVal}:00`).toISOString() : before.sentAt,
+    sentAt: timeVal ? crmTimeToISO(before.date, timeVal) : before.sentAt,
     notes: ($('#lge-notes').value || '').trim()};
   state.campaignSends[i] = next;
   if(!await saveOne('campaignSends', next)){
@@ -15501,7 +15531,7 @@ function renderLeadGenLog(date, viewUser, mine, isToday){
 
   <div class="alog-form lg-form">
     <div class="form-group">
-      <label class="form-label">Time sent</label>
+      <label class="form-label">Time sent (Central)</label>
       <input class="form-input" id="lg-time" type="time" title="${isToday?'Leave blank for right now':'Required when back-filling a past day'}">
     </div>
     <div class="form-group lg-form-counties">
@@ -15688,7 +15718,7 @@ async function logDeptEntry(deptKey){
   const date = getActivityLogDate();
   const f = readDeptForm(cfg, 'dl', date);
   if(!f) return;
-  const occurredAt = f.timeVal ? new Date(`${date}T${f.timeVal}:00`).toISOString()
+  const occurredAt = f.timeVal ? crmTimeToISO(date, f.timeVal)
                    : date === today() ? new Date().toISOString() : null;
   if(!occurredAt) return toast('Enter the time — it can only default to now on today','err');
   const row = {id:uid(), dept:cfg.dept, date, occurredAt, kind:f.kind, detail:f.detail, qty:f.qty,
@@ -15736,7 +15766,7 @@ function editDeptEntry(id){
     <div class="form-row">
       <div class="form-group"><label class="form-label">Property</label>
         <select class="form-select" id="dle-prop">${deptPropOptions(pv.gone ? '' : e.propertyId, cfg.propRequired && !pv.gone)}</select>${propNote}</div>
-      <div class="form-group"><label class="form-label">Time</label>
+      <div class="form-group"><label class="form-label">Time (Central)</label>
         <input class="form-input" id="dle-time" type="time" value="${lgTimeValue(e.occurredAt)}"></div>
     </div>
     <div class="form-group"><label class="form-label">Notes</label>
@@ -15760,7 +15790,7 @@ async function saveDeptEntryEdit(id){
   if(!f) return;
   const keepOld = beforeGone && !f.propertyId;
   const next = {...before, kind:f.kind, detail:f.detail, qty:f.qty, notes:f.notes,
-    occurredAt: f.timeVal ? new Date(`${before.date}T${f.timeVal}:00`).toISOString() : before.occurredAt,
+    occurredAt: f.timeVal ? crmTimeToISO(before.date, f.timeVal) : before.occurredAt,
     ...(keepOld ? {} : {propertyId:f.propertyId, ...deptPropSnapshot(f.propertyId)})};
   state.deptEntries[i] = next;
   if(!await saveOne('deptEntries', next)){
@@ -15846,7 +15876,7 @@ function renderDeptActionLog(cfg, date, viewUser, mine, isToday){
       <select class="form-select" id="dl-prop">${deptPropOptions('', cfg.propRequired)}</select>
     </div>
     <div class="form-group dl-form-time">
-      <label class="form-label">Time</label>
+      <label class="form-label">Time (Central)</label>
       <input class="form-input" id="dl-time" type="time" title="${isToday?'Leave blank for right now':'Required when back-filling a past day'}">
     </div>
     <div class="form-group dl-form-notes">
