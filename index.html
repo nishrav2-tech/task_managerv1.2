@@ -1181,6 +1181,38 @@ tr:has(+ .debt-note-row) td{border-bottom:0}
 }
 .prop-timeline-status .tl-sep{color:var(--ink-3);font-weight:500}
 
+/* ---- net equity breakdown (2026-12-24) ---- */
+.stat-card.is-click{cursor:pointer}
+.stat-card.is-click:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.eqb-tile{margin-top:8px;font-size:12px;color:var(--ink-2)}
+.eqb-tile div{display:flex;justify-content:space-between;gap:8px}
+.eqb-tile b{font-variant-numeric:tabular-nums;color:var(--ink)}
+.eqb-heroes{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px}
+.eqb-hero{border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface-2);padding:14px;min-width:0;container-type:inline-size}
+.eqb-when{font-size:12.5px;font-weight:600;color:var(--ink-2)}
+.eqb-big{font-size:min(30px,15cqi);font-weight:700;color:var(--accent);line-height:1.2;margin-top:6px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.eqb-cap{font-size:12px;color:var(--ink-3)}
+.eqb-inv{margin-top:8px;padding-top:8px;border-top:1px solid var(--border);font-size:13px;color:var(--ink-2)}
+.eqb-note{font-size:12.5px;color:var(--ink-2);margin:0 0 8px;line-height:1.45}
+.eqb-note.is-warn{color:var(--warn-ink);background:var(--warn-soft);border-radius:var(--r-md);padding:9px 12px}
+.eqb-table{width:100%;border-collapse:collapse;font-size:13px;margin:12px 0}
+.eqb-table th{text-align:right;font-size:11.5px;font-weight:600;color:var(--ink-3);padding:6px 0 6px 10px;border-bottom:1px solid var(--border)}
+.eqb-table td{text-align:right;vertical-align:top;padding:9px 0 9px 10px;border-bottom:1px solid var(--border);font-variant-numeric:tabular-nums}
+.eqb-table th:first-child,.eqb-table td:first-child{text-align:left;padding-left:0;overflow-wrap:anywhere}
+.eqb-table small{display:block;font-size:11.5px;color:var(--ink-3);margin-top:2px}
+.eqb-table tfoot td{font-weight:700;border-bottom:0}
+
+/* ---- double close: purchase contract clock (2026-12-15) ---- */
+.dc-clock{--dc:var(--accent)}
+.dc-clock.is-warn{--dc:var(--warn-ink)}
+.dc-clock.is-danger{--dc:var(--danger)}
+.dc-top{display:flex;justify-content:space-between;align-items:baseline;gap:4px 16px;flex-wrap:wrap;margin-bottom:12px}
+.dc-left{font-size:15px;font-weight:700;color:var(--dc)}
+.dc-margin{display:flex;align-items:baseline;gap:2px 6px;flex-wrap:wrap;font-size:13px}
+.dc-margin-label,.dc-margin-sub{font-size:12px;color:var(--ink-3)}
+.dc-margin-miss{font-size:12px;color:var(--danger);font-weight:600}
+.dc-fill{position:absolute;left:0;top:0;bottom:0;border-radius:6px;background:color-mix(in srgb, var(--dc) 45%, var(--surface))}
+.dc-edit{background:none;border:none;padding:0;font:inherit;font-weight:600;color:var(--accent);cursor:pointer;text-decoration:underline}
 /* ---- segmented closing timeline (2026-10-13) ---- */
 .tl2{position:relative;margin:4px 6px 10px}
 .tl2-labels{position:relative;height:30px}
@@ -2500,6 +2532,8 @@ const StorageAdapter = {
       listing_url_2:p.listingUrl2||null,
       redfin_url:(p.redfinUrl||'').trim()||null,
       double_close:!!p.doubleClose,
+      purchase_contract_date:p.contractStart||null,
+      purchase_contract_end:p.contractEnd||null,
       is_subdivide:!!p.isSubdivide,
       deleted_at:p.deletedAt||null,
       child_parcels:normalizeChildren(p.children),
@@ -2586,6 +2620,8 @@ const StorageAdapter = {
       listingUrl2:p.listing_url_2||'',
       redfinUrl:p.redfin_url||'',
       doubleClose:!!p.double_close,
+      contractStart:p.purchase_contract_date||'',
+      contractEnd:p.purchase_contract_end||'',
       isSubdivide:!!p.is_subdivide,
       deletedAt:p.deleted_at||null,
       children:normalizeChildren(p.child_parcels),
@@ -6917,6 +6953,78 @@ function soldSplitTotals(list){
   return {kept, sent, unknown};
 }
 
+/* ---- Net equity breakdown: us vs investors (2026-12-24) -------------------
+   Splits the dashboard's Net equity figure as if every open deal closed
+   `ahead` days from now (0 = today). The split is the one in effect on the
+   day the BUYER signs, so:
+     sold / under contract   locked at the buyer contract date (or sale date)
+     everything else         the band the deal will be in on that day
+   Double closes with no tiers have no investor, so we keep all of it. Any
+   other open deal with no tiers is reported apart ("no split set") instead of
+   being counted as take-home. us + investors + unset = Net equity produced. */
+function equitySplitAt(p, ahead){
+  const eq = equityOf(p);
+  if(eq === null) return null;
+  const bands = fundingBands(p);
+  if(!bands.length) return p.doubleClose || p.soldDate
+    ? {eq, us:eq, inv:0, pct:100, why:p.doubleClose ? 'Double close, no investor' : 'No split set'}
+    : {eq, us:0, inv:0, unset:true};
+  const locked = p.underContractDate || p.soldDate || '';
+  const on = locked || addDays(today(), ahead);
+  const n = p.closingDate ? Math.max(0, Math.round((dateMs(on) - dateMs(p.closingDate)) / 86400000)) : 0;
+  const last = bands[bands.length - 1];
+  const band = bands.find(b => n >= b.from && n <= b.to) || last;
+  const pct = band.pctUs != null ? band.pctUs : band.pctFunder != null ? 100 - band.pctFunder : null;
+  if(pct == null) return {eq, us:0, inv:0, unset:true};
+  const us = eq * pct / 100;
+  return {eq, us, inv:eq - us, pct, n, locked:!!locked, past:n > last.to};
+}
+function equityTotalsAt(ahead){
+  return state.props.reduce((t, p) => {
+    const s = equitySplitAt(p, ahead);
+    if(s){ t.us += s.us; t.inv += s.inv; if(s.unset) t.unset += s.eq; }
+    return t;
+  }, {us:0, inv:0, unset:0});
+}
+const eqMoney = n => { const r = Math.round(n); return (r < 0 ? '-' : '') + money(Math.abs(r)); };
+function openEquityBreakdown(){
+  if(!canSee('perm:equity')) return;
+  const now = equityTotalsAt(0), later = equityTotalsAt(30);
+  const rows = state.props.map(p => ({p, a:equitySplitAt(p, 0), b:equitySplitAt(p, 30)}));
+  const counted = rows.filter(r => r.a).sort((x, y) => (!!x.p.soldDate - !!y.p.soldDate) || y.a.eq - x.a.eq);
+  const unset = counted.filter(r => r.a.unset), noPrice = rows.filter(r => !r.a);
+  const past = counted.filter(r => r.b.past && !r.b.locked);
+  const noSellCosts = counted.filter(r => !r.p.soldDate && !hasNum(r.p.sellClosing));
+  const names = list => list.map(r => escape(r.p.propertyId || 'Unnamed')).join(', ');
+  const total = counted.reduce((s, r) => s + r.a.eq, 0);
+  const diff = Math.round(later.us) - Math.round(now.us);
+  const hero = (when, t) => `<div class="eqb-hero">
+      <div class="eqb-when">${when}</div>
+      <div class="eqb-big">${eqMoney(t.us)}</div><div class="eqb-cap">we take home</div>
+      <div class="eqb-inv"><b>${eqMoney(t.inv)}</b> to investors</div></div>`;
+  const cell = s => s.unset ? `<span style="color:var(--warn-ink)">No split set</span>`
+    : `<b>${eqMoney(s.us)}</b><small>${eqMoney(s.inv)} to investors</small><small>${s.pct}% ours</small>`;
+  const sub = r => r.p.soldDate ? 'Sold, final'
+    : r.a.locked ? 'Under contract, split locked'
+    : r.a.why || (r.a.unset ? propStatusLabel(r.p) : !r.p.closingDate ? 'No closing date, first tier used'
+    : r.p.closingDate > today() ? 'Closes ' + fmt(r.p.closingDate) : `Day ${r.a.n} since closing`);
+  showModal(`<div class="modal" style="width:min(680px,100%)" role="dialog" aria-label="Net equity breakdown">
+    <div class="modal-header"><div class="modal-title">Net equity breakdown</div>
+      <button class="icon-btn" onclick="closeModal()" aria-label="Close"><i class="ti ti-x"></i></button></div>
+    <div class="eqb-heroes">${hero('If all deals close today', now)}${hero(`If all deals close in 30 days (${fmt(addDays(today(), 30))})`, later)}</div>
+    <p class="eqb-note">${diff === 0 ? 'Waiting 30 days does not change our share.'
+      : `Waiting 30 days ${diff < 0 ? 'costs us' : 'adds'} <b>${money(Math.abs(diff))}</b> as deals move into later funding tiers.`} Sold deals are included in both numbers.</p>
+    ${unset.length ? `<p class="eqb-note is-warn"><b>${eqMoney(now.unset)}</b> is not in either number because no investor split is set: ${names(unset)}. Add funding tiers on the property to include it (100% to us if there is no investor).</p>` : ''}
+    <table class="eqb-table"><thead><tr><th>Deal</th><th>Net equity</th><th>We keep today</th><th>We keep in 30 days</th></tr></thead>
+      <tbody>${counted.map(r => `<tr><td><b>${escape(r.p.propertyId || 'Unnamed')}</b><small>${sub(r)}</small></td>
+        <td>${eqMoney(r.a.eq)}</td><td>${cell(r.a)}</td><td>${cell(r.b)}</td></tr>`).join('')}</tbody>
+      <tfoot><tr><td>Total</td><td>${eqMoney(total)}</td><td>${eqMoney(now.us)}</td><td>${eqMoney(later.us)}</td></tr></tfoot></table>
+    <p class="eqb-note">Uses each deal's current sell price. The split is the one in effect the day the buyer signs, so these numbers treat open deals as signing and closing that same day.</p>
+    ${past.length ? `<p class="eqb-note">Past the last funding tier within 30 days, last tier used: ${names(past)}.</p>` : ''}
+    ${noSellCosts.length ? `<p class="eqb-note">Sell closing costs not entered yet, so net may come in lower: ${names(noSellCosts)}.</p>` : ''}
+    ${noPrice.length ? `<p class="eqb-note">Not counted, no sell price yet: ${names(noPrice)}.</p>` : ''}
+  </div>`);
+}
 
 const TAB_ALWAYS = ['settings'];
 /* ---- Tab access per person (2026-11-09) -----------------------------------
@@ -9126,10 +9234,13 @@ function renderDashboard(){
       <div class="stat-value" style="${overdue?'color:var(--danger)':''}">${openTasks.length}</div>
       <div class="stat-delta ${overdue?'down':''}">${overdue?overdue+' overdue':'On track'}</div>
     </div>
-    ${canSee('perm:equity') ? `<div class="stat-card" style="flex:1;min-width:200px;max-width:260px">
+    ${canSee('perm:equity') ? `<div class="stat-card is-click" style="flex:1;min-width:200px;max-width:260px" role="button" tabindex="0" title="See the split between us and investors"
+      onclick="openEquityBreakdown()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openEquityBreakdown()}">
       <div class="stat-label"><i class="ti ti-cash" style="font-size:14px"></i> Net equity produced</div>
       <div class="stat-value stat-value-fit">${money(equityProduced)}</div>
-      <div class="stat-delta up">Across all deals</div>
+      <div class="stat-delta up">Across all deals · see split</div>
+      <div class="eqb-tile"><div><span>We keep, today</span><b>${eqMoney(equityTotalsAt(0).us)}</b></div>
+        <div><span>We keep, in 30 days</span><b>${eqMoney(equityTotalsAt(30).us)}</b></div></div>
     </div>` : ''}
   </div>
 
@@ -12139,6 +12250,62 @@ function renderTaskRow(t, compact){
   </div>`;
 }
 
+/* ---- Double close: time left on the purchase contract (2026-12-15) ---------
+   On a double close we only hold the contract, so the date that matters is the
+   last day we can close with the seller: the property has to be sold by then.
+   Bar runs from the day we signed to the day the contract ends, with today
+   pinned on it, plus the net margin expected at the current sell price.
+   Accent normally, amber from 30 days out, red from 14 days out or once past. */
+function renderContractTimeline(p){
+  if(!p.doubleClose || p.soldDate) return '';
+  const edit = label => `<button type="button" class="dc-edit" data-action="edit-prop" data-id="${p.id}">${label}</button>`;
+  if(!p.contractEnd){
+    return `<div class="prop-timeline dc-clock">
+      <div class="prop-timeline-empty"><i class="ti ti-calendar-off" style="font-size:13px"></i>
+        Add the date the purchase contract ends to see how long you have to sell. ${edit('Add date')}</div></div>`;
+  }
+  const DAY = 86400000, end = p.contractEnd, now = today();
+  const left = Math.round((dateMs(end) - dateMs(now)) / DAY);
+  const days = n => `${n} day${n === 1 ? '' : 's'}`;
+  const tone = left <= 14 ? 'is-danger' : left <= 30 ? 'is-warn' : '';
+  const buyer = !!p.underContractDate;
+  const head = left < 0 ? `Contract ended ${days(-left)} ago`
+    : left === 0 ? 'Contract ends today'
+    : `${days(left)} left to ${buyer ? 'close with your buyer' : 'sell'}`;
+
+  // Expected margin at the current sell price, after every cost entered so far.
+  const eq = equityOf(p), sell = parseFloat(p.sellPrice) || 0;
+  const blanks = [!hasNum(p.buyPrice) && 'buy price', !hasNum(p.buyClosing) && 'buy closing costs',
+    !hasNum(p.sellClosing) && 'sell closing costs', !hasNum(p.commissionPct) && 'agent commission'].filter(Boolean);
+  const margin = eq === null || !sell
+    ? `<span class="dc-margin-sub">Add a sell price to see the expected margin</span>`
+    : `<span class="dc-margin-label">Expected margin</span>
+       <b style="${eq < 0 ? 'color:var(--danger)' : ''}">${eq < 0 ? '-' : ''}${money(Math.abs(Math.round(eq)))}</b>
+       <span class="dc-margin-sub">${Math.round(eq / sell * 100)}% of the ${money(sell)} sell price</span>
+       ${blanks.length ? `<span class="dc-margin-miss">Before ${escape(blanks.join(', '))} (not entered)</span>` : ''}`;
+
+  // Without a signing date there is no honest start for the bar, so skip it.
+  const total = p.contractStart ? Math.round((dateMs(end) - dateMs(p.contractStart)) / DAY) : 0;
+  const pct = total > 0 ? Math.min(100, Math.max(0, (total - left) / total * 100)) : 0;
+  const shift = pct < 14 ? 'left:0;transform:translateX(-6px)' : pct > 86 ? 'left:100%;transform:translateX(calc(-100% + 6px))' : '';
+  const bar = total > 0 ? `<div class="tl2">
+      <div class="tl2-bar"><div class="dc-fill" style="width:${pct}%"></div>
+        ${left >= 0 ? `<div class="tl2-today" style="left:${pct}%"><span class="tl2-today-label" style="${shift}">Today</span></div>` : ''}</div>
+      <div class="tl2-ticks">
+        <div class="tl2-tick is-start" style="left:0"><span>Signed ${fmt(p.contractStart)}</span></div>
+        <div class="tl2-tick is-end" style="left:100%"><span>Ends ${fmtLong(end)}</span></div>
+      </div>
+    </div>` : `<div class="prop-timeline-empty">Contract ends ${fmtLong(end)}. ${edit('Add the signing date')} to see the timeline.</div>`;
+
+  return `<div class="prop-timeline dc-clock ${tone}">
+    <div class="dc-top">
+      <div class="dc-left"><i class="ti ti-hourglass"></i> ${head}</div>
+      <div class="dc-margin">${margin}</div>
+    </div>
+    ${bar}
+  </div>`;
+}
+
 // Horizontal timeline shown under each property. It covers the window that
 // actually matters operationally: the post-closing period, from the closing
 // date through the end of the last funding band. Each marker is a band
@@ -12150,6 +12317,9 @@ function renderClosingTimeline(p){
   const bands = fundingBands(p);
   const since = daysSinceClosing(p);
 
+  // A double close without funding tiers has nothing to add here: its clock is
+  // the purchase contract, drawn by renderContractTimeline() just above.
+  if(p.doubleClose && !bands.length) return `<div class="prop-timeline">${renderPropPanels(p, bands)}</div>`;
   if(!p.closingDate){
     return `<div class="prop-timeline">
       <div class="prop-timeline-empty">
@@ -13948,7 +14118,7 @@ function renderProperties(){
           <button class="icon-btn" data-action="edit-prop" data-id="${p.id}" title="Edit">${ICON_EDIT}</button>
           <button class="icon-btn" data-action="delete-prop" data-id="${p.id}" title="Delete">${ICON_DELETE}</button>
         </div>
-        <div style="flex-basis:100%">${renderListingAlert(p)}${renderPropTaskStrip(p)}${renderClosingTimeline(p)}</div>
+        <div style="flex-basis:100%">${renderListingAlert(p)}${renderPropTaskStrip(p)}${renderContractTimeline(p)}${renderClosingTimeline(p)}</div>
       </div>`;
     }).join('') || `<div class="empty"><i class="ti ti-home"></i><h3>No properties${statusFilter?` — ${PROP_STATUS_LABEL[statusFilter].toLowerCase()}`:''}</h3><p>${q?'Try a different search.':statusFilter?'Nothing in this status yet.':'Track your first deal.'}</p><button class="btn btn-primary" data-action="new-prop"><i class="ti ti-plus"></i> Add property</button></div>`}
     </div>
@@ -17467,8 +17637,14 @@ function openPropForm(id){
         <label class="double-close-check"><input type="checkbox" id="fp-subdivide" ${p.isSubdivide?'checked':''}>
           <span><b>Subdivide project</b><br><span style="color:var(--ink-3)">Split into child parcels. Adds a "Child parcels" tab where each lot gets its own Zillow link, price and views/saves.</span></span></label></div>
       <div class="form-group"><label class="form-label">Closing date</label><input class="form-input" id="fp-closing" type="date" value="${p.closingDate||''}" oninput="updateFundingTotal('form')">
-        <label class="double-close-check"><input type="checkbox" id="fp-double-close" ${p.doubleClose?'checked':''}>
+        <label class="double-close-check"><input type="checkbox" id="fp-double-close" ${p.doubleClose?'checked':''} onchange="document.getElementById('fp-contract-row').style.display=this.checked?'':'none'">
           <span><b>Double close</b><br><span style="color:var(--ink-3)">We hold the contract and market it, and only close on the purchase right before we sell. Shows in the Closed tab as "Double close".</span></span></label></div>
+    </div>
+    <div class="form-row" id="fp-contract-row" style="${p.doubleClose?'':'display:none'}">
+      <div class="form-group"><label class="form-label">Purchase contract signed</label>
+        <input class="form-input" id="fp-cstart" type="date" value="${p.contractStart||''}"></div>
+      <div class="form-group"><label class="form-label">Purchase contract ends <span style="font-weight:400;color:var(--ink-3)">(last day to close)</span></label>
+        <input class="form-input" id="fp-cend" type="date" value="${p.contractEnd||''}"></div>
     </div>
     <div class="form-row">
       <div class="form-group"><label class="form-label">GHL link</label>
@@ -17709,6 +17885,8 @@ async function saveProp(id){
     commissionPct: $('#fp-comm').value,
     closingDate: $('#fp-closing').value,
     doubleClose: !!($('#fp-double-close')||{}).checked,
+    contractStart: $('#fp-cstart').value,
+    contractEnd: $('#fp-cend').value,
     isSubdivide: !!($('#fp-subdivide')||{}).checked,
     children: existing ? (existing.children||[]) : [],
     ghlUrl: ($('#fp-ghl').value||'').trim(),
@@ -17729,6 +17907,7 @@ async function saveProp(id){
     underContractDate: ($('#fp-uc').value||''),
     created: existing ? existing.created : today()
   };
+  if(data.contractStart && data.contractEnd && data.contractEnd <= data.contractStart) return toast('The purchase contract has to end after it was signed','err');
   const need = costsNeeded(data);
   if(need.length) return toast(`This property is ${PROP_STATUS_LABEL[propStatus(data)].toLowerCase()}, so enter ${need.join(' and ')} (use 0 if there are none)`,'err');
   if(id){ const i=state.props.findIndex(p=>p.id===id); state.props[i]=data; }

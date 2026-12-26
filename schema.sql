@@ -625,7 +625,7 @@ begin
   for t in
     select * from (values
       ('users',         array['id','name','role','color_idx','created_at']),
-      ('properties',    array['id','property_id','county','state','acres','buy_price','sell_price','closing_date','notes','funding_schedule','status','listing_url','listing_url_2','listing_stats','agent_log','fb_listing_url','fb_listing_stats','sold_date','fb_snippets','fb_info','ghl_url','land_portal_url','under_contract_date','redfin_url','double_close','created_at']),
+      ('properties',    array['id','property_id','county','state','acres','buy_price','sell_price','closing_date','notes','funding_schedule','status','listing_url','listing_url_2','listing_stats','agent_log','fb_listing_url','fb_listing_stats','sold_date','fb_snippets','fb_info','ghl_url','land_portal_url','under_contract_date','redfin_url','double_close','purchase_contract_date','purchase_contract_end','created_at']),
       ('funding_templates', array['id','name','tiers','created_at']),
       ('tasks',         array['id','title','linked_id','linked_type','due_date','priority','status','notes','assignees','completed_at','created_at']),
       ('projects',      array['id','title','category','status','priority','description','due_date','assignees','created_at']),
@@ -1104,3 +1104,8 @@ alter table public.properties add column if not exists child_parcels jsonb not n
 -- Properties: recently deleted (2026-11-22). Deleting sets deleted_at; the app hides these rows,
 -- offers Restore for 7 days, then removes them for good on the next load.
 alter table public.properties add column if not exists deleted_at timestamptz;
+
+-- Properties: purchase contract dates for double closes (2026-12-15).
+-- purchase_contract_end = last day we can close with the seller, so the property has to sell by then.
+alter table public.properties add column if not exists purchase_contract_date date;
+alter table public.properties add column if not exists purchase_contract_end date;
