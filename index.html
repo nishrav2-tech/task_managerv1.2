@@ -1215,6 +1215,11 @@ tr:has(+ .debt-note-row) td{border-bottom:0}
 .eqb-name em.warn{color:var(--warn-ink)}
 .eqb-table tr.is-out td{color:var(--ink-3)}
 .eqb-table tfoot td{font-weight:700;border-bottom:0}
+.eqb-disc{display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;margin:0 0 12px;font-size:13px}
+.eqb-disc label{font-weight:600}
+.eqb-disc input{width:68px;padding:6px 8px;font:inherit;font-size:16px;text-align:right;border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface);color:var(--ink)}
+.eqb-disc input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px rgba(46,93,58,.1)}
+.eqb-disc span:last-child{color:var(--ink-2)}
 .eqb-more summary{font-size:12.5px;color:var(--ink-2);cursor:pointer;margin-bottom:8px}
 @media (max-width:640px){
   .eqb-table th:nth-child(2),.eqb-table td:nth-child(2){display:none}
@@ -6985,8 +6990,12 @@ function soldSplitTotals(list){
    Double closes with no tiers have no investor, so we keep all of it. Any
    other deal with no tiers is reported apart ("no split set") instead of
    being counted as take-home. */
+// Popup only: % knocked off every sale price. Commission follows the lower price.
+let eqbDisc = 0;
+const eqbEquityOf = p => eqbDisc && equityOf(p) !== null
+  ? equityOf({...p, sellPrice:(parseFloat(p.sellPrice) || 0) * (1 - eqbDisc / 100)}) : equityOf(p);
 function equitySplitAt(p, ahead){
-  const eq = equityOf(p);
+  const eq = eqbEquityOf(p);
   if(eq === null || p.soldDate) return null;
   const bands = fundingBands(p), last = bands[bands.length - 1];
   const day = addDays(today(), ahead);
@@ -7015,14 +7024,26 @@ function equityTotalsAt(ahead){
 const eqMoney = n => { const r = Math.round(n); return (r < 0 ? '-' : '') + money(Math.abs(r)); };
 /* The popup: a slider from today to 365 days out. Only the figures, the chart
    marker and the deal rows are redrawn as it moves (drawEquityAt). */
-let eqbCurve = [];
-function openEquityBreakdown(){
-  if(!canSee('perm:equity')) return;
-  eqbCurve = Array.from({length:366}, (_, d) => equityTotalsAt(d).us);
-  const hi = Math.max(1, ...eqbCurve), lo = Math.min(0, ...eqbCurve);
+let eqbCurve = [], eqbBase = [];   // our take-home per day: at the discount, and at full price
+function drawEquityCurve(){
+  // Scaled to the full-price line, so a discount visibly pulls the line down.
+  const hi = Math.max(1, ...eqbBase), lo = Math.min(0, ...eqbCurve);
   const y = v => (4 + (hi - v) / (hi - lo) * 80).toFixed(1);
   // Stepped line: the share holds flat until a deal crosses into its next tier.
   const line = 'M0 ' + y(eqbCurve[0]) + eqbCurve.slice(1).map((v, i) => `H${i + 1}V${y(v)}`).join('');
+  document.getElementById('eqb-area').setAttribute('d', `${line}V${y(0)}H0Z`);
+  document.getElementById('eqb-line').setAttribute('d', line);
+}
+function setEquityDiscount(v){
+  eqbDisc = Math.min(100, Math.max(0, parseFloat(v) || 0));
+  eqbCurve = Array.from({length:366}, (_, d) => equityTotalsAt(d).us);
+  drawEquityCurve();
+  drawEquityAt(+document.getElementById('eqb-range').value);
+}
+function openEquityBreakdown(){
+  if(!canSee('perm:equity')) return;
+  eqbDisc = 0;   // always opens at full price
+  eqbCurve = eqbBase = Array.from({length:366}, (_, d) => equityTotalsAt(d).us);
   const noPrice = state.props.filter(p => !p.soldDate && equityOf(p) === null);
   const noSell = equityDeals().filter(p => !hasNum(p.sellClosing));
   const gone = state.props.filter(p => (equitySplitAt(p, 0) || {}).expired);
@@ -7032,16 +7053,20 @@ function openEquityBreakdown(){
       <button class="icon-btn" onclick="closeModal()" aria-label="Close"><i class="ti ti-x"></i></button></div>
     <div id="eqb-head"></div>
     <svg class="eqb-chart" viewBox="0 0 365 84" preserveAspectRatio="none" aria-hidden="true">
-      <path d="${line}V84H0Z" fill="var(--accent)" opacity=".12"/>
-      <path d="${line}" fill="none" stroke="var(--accent)" stroke-width="2" vector-effect="non-scaling-stroke"/>
+      <path id="eqb-area" fill="var(--accent)" opacity=".12"/>
+      <path id="eqb-line" fill="none" stroke="var(--accent)" stroke-width="2" vector-effect="non-scaling-stroke"/>
       <line id="eqb-mark" x1="0" x2="0" y1="0" y2="84" stroke="var(--ink)" stroke-width="1.5" vector-effect="non-scaling-stroke"/>
     </svg>
     <input class="eqb-range" id="eqb-range" type="range" min="0" max="365" step="1" value="0" aria-label="Days from today until all deals close" oninput="drawEquityAt(+this.value)">
     <div class="eqb-jumps">${[[0,'Today'],[30,'30 days'],[90,'90 days'],[180,'180 days'],[365,'1 year']].map(([d, l]) =>
       `<button type="button" data-d="${d}" onclick="document.getElementById('eqb-range').value=${d};drawEquityAt(${d})">${l}</button>`).join('')}</div>
+    <div class="eqb-disc"><label for="eqb-disc">Discount rate</label>
+      <input id="eqb-disc" type="number" inputmode="decimal" min="0" max="100" step="1" placeholder="0" oninput="setEquityDiscount(this.value)" onblur="this.value=eqbDisc||''"><span>%</span>
+      <span id="eqb-disc-note"></span></div>
     <div id="eqb-body"></div>
     <details class="eqb-more"><summary>How this is counted</summary>
       <p class="eqb-note">Uses each deal's current sell price, and treats every open deal as signing with a buyer and closing on the chosen day. An under contract deal keeps the split it already locked in.</p>
+      <p class="eqb-note">The discount rate lowers every deal's sale price, including under contract deals, and the agent commission drops with it. Buy price and closing costs stay the same. If a deal ends up at a loss, the loss is split at the same percentages.</p>
       <p class="eqb-note">A deal expires, and shows $0, once it is past its last funding tier or, on a double close, past the end of the purchase contract.</p>
       <p class="eqb-note">Sold deals are not included here. The dashboard total still counts them.</p>
       ${gone.length ? `<p class="eqb-note">Already expired, not shown: ${names(gone)}.</p>` : ''}
@@ -7049,6 +7074,7 @@ function openEquityBreakdown(){
       ${noPrice.length ? `<p class="eqb-note">Not counted, no sell price yet: ${names(noPrice)}.</p>` : ''}
     </details>
   </div>`);
+  drawEquityCurve();
   drawEquityAt(0);
 }
 function drawEquityAt(d){
@@ -7059,6 +7085,8 @@ function drawEquityAt(d){
   mark.setAttribute('x1', d); mark.setAttribute('x2', d);
   document.getElementById('eqb-range').setAttribute('aria-valuetext', `${d} days, we keep ${eqMoney(t.us)}`);
   document.querySelectorAll('.eqb-jumps button').forEach(b => b.classList.toggle('on', +b.dataset.d === d));
+  document.getElementById('eqb-disc-note').textContent = eqbDisc
+    ? `off every sale price, ${eqMoney(eqbBase[d] - t.us)} less for us` : 'off every sale price';
   head.innerHTML = `<div class="eqb-when">${d ? `If all deals close in ${d} day${d === 1 ? '' : 's'}` : 'If all deals close today'} <span>${fmtLong(on)}</span></div>
     <div class="eqb-top"><div><div class="eqb-big">${eqMoney(t.us)}</div><div class="eqb-cap">we keep${diff ? `, ${money(Math.abs(diff))} ${diff < 0 ? 'less' : 'more'} than today` : ''}</div></div>
       <div style="text-align:right"><div class="eqb-inv">${eqMoney(t.inv)}</div><div class="eqb-cap">to investors</div></div></div>`;
