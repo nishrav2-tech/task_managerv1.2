@@ -1184,23 +1184,40 @@ tr:has(+ .debt-note-row) td{border-bottom:0}
 /* ---- net equity breakdown (2026-12-24) ---- */
 .stat-card.is-click{cursor:pointer}
 .stat-card.is-click:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.eqb-tile{margin-top:8px;font-size:12px;color:var(--ink-2)}
-.eqb-tile div{display:flex;justify-content:space-between;gap:8px}
-.eqb-tile b{font-variant-numeric:tabular-nums;color:var(--ink)}
-.eqb-heroes{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px}
-.eqb-hero{border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface-2);padding:14px;min-width:0;container-type:inline-size}
-.eqb-when{font-size:12.5px;font-weight:600;color:var(--ink-2)}
-.eqb-big{font-size:min(30px,15cqi);font-weight:700;color:var(--accent);line-height:1.2;margin-top:6px;white-space:nowrap;font-variant-numeric:tabular-nums}
-.eqb-cap{font-size:12px;color:var(--ink-3)}
-.eqb-inv{margin-top:8px;padding-top:8px;border-top:1px solid var(--border);font-size:13px;color:var(--ink-2)}
+.eqb-top{display:flex;justify-content:space-between;align-items:flex-end;gap:8px 16px}
+.eqb-big{font-size:34px;font-weight:700;color:var(--accent);line-height:1.15;white-space:nowrap;font-variant-numeric:tabular-nums}
+.eqb-inv{font-size:20px;font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}
+.eqb-cap{font-size:12.5px;color:var(--ink-2)}
+.eqb-when{font-size:14px;font-weight:600;margin-bottom:8px}
+.eqb-when span{font-weight:400;color:var(--ink-2)}
+.eqb-chart{display:block;width:calc(100% - 20px);height:84px;margin:12px 10px 0;overflow:visible}
+.eqb-range{-webkit-appearance:none;appearance:none;display:block;width:100%;height:28px;margin:0;background:transparent;cursor:pointer;touch-action:pan-y}
+.eqb-range::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:var(--border)}
+.eqb-range::-moz-range-track{height:6px;border-radius:3px;background:var(--border)}
+.eqb-range::-webkit-slider-thumb{-webkit-appearance:none;width:20px;height:20px;margin-top:-7px;border-radius:50%;background:var(--accent);border:3px solid var(--surface);box-shadow:0 0 0 1px var(--accent)}
+.eqb-range::-moz-range-thumb{box-sizing:border-box;width:20px;height:20px;border-radius:50%;background:var(--accent);border:3px solid var(--surface);box-shadow:0 0 0 1px var(--accent)}
+.eqb-range:focus-visible{outline:2px solid var(--accent);outline-offset:1px;border-radius:6px}
+.eqb-jumps{display:flex;gap:6px;margin:4px 0 12px}
+.eqb-jumps button{flex:1;padding:6px 4px;font:inherit;font-size:12px;border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface);color:var(--ink-2);cursor:pointer;white-space:nowrap}
+.eqb-jumps button.on{border-color:var(--accent);color:var(--accent);font-weight:600}
 .eqb-note{font-size:12.5px;color:var(--ink-2);margin:0 0 8px;line-height:1.45}
-.eqb-note.is-warn{color:var(--warn-ink);background:var(--warn-soft);border-radius:var(--r-md);padding:9px 12px}
-.eqb-table{width:100%;border-collapse:collapse;font-size:13px;margin:12px 0}
-.eqb-table th{text-align:right;font-size:11.5px;font-weight:600;color:var(--ink-3);padding:6px 0 6px 10px;border-bottom:1px solid var(--border)}
-.eqb-table td{text-align:right;vertical-align:top;padding:9px 0 9px 10px;border-bottom:1px solid var(--border);font-variant-numeric:tabular-nums}
-.eqb-table th:first-child,.eqb-table td:first-child{text-align:left;padding-left:0;overflow-wrap:anywhere}
-.eqb-table small{display:block;font-size:11.5px;color:var(--ink-3);margin-top:2px}
+.eqb-note.is-warn{color:var(--warn-ink);background:var(--warn-soft);border-radius:var(--r-md);padding:8px 12px}
+.eqb-table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:12.5px;margin:10px 0}
+.eqb-table th,.eqb-table td{text-align:right;padding:5px 0 5px 8px;border-bottom:1px solid var(--border);white-space:nowrap;font-variant-numeric:tabular-nums}
+.eqb-table th{font-size:11.5px;font-weight:600;color:var(--ink-3)}
+.eqb-table th:first-child,.eqb-table td:first-child{text-align:left;padding-left:0}
+.eqb-table th:nth-child(2){width:74px}.eqb-table th:nth-child(3){width:48px}.eqb-table th:nth-child(4),.eqb-table th:nth-child(5){width:78px}
+.eqb-name{display:flex;gap:6px;align-items:baseline}
+.eqb-name span{overflow:hidden;text-overflow:ellipsis}
+.eqb-name em{flex:none;font-style:normal;font-size:11px;color:var(--ink-3)}
+.eqb-name em.warn{color:var(--warn-ink)}
 .eqb-table tfoot td{font-weight:700;border-bottom:0}
+.eqb-more summary{font-size:12.5px;color:var(--ink-2);cursor:pointer;margin-bottom:8px}
+@media (max-width:640px){
+  .eqb-table th:nth-child(2),.eqb-table td:nth-child(2){display:none}
+  .eqb-table th:nth-child(3){width:42px}.eqb-table th:nth-child(4),.eqb-table th:nth-child(5){width:68px}
+  .eqb-big{font-size:28px}.eqb-inv{font-size:17px}
+}
 
 /* ---- double close: purchase contract clock (2026-12-15) ---- */
 .dc-clock{--dc:var(--accent)}
@@ -6987,43 +7004,76 @@ function equityTotalsAt(ahead){
   }, {us:0, inv:0, unset:0});
 }
 const eqMoney = n => { const r = Math.round(n); return (r < 0 ? '-' : '') + money(Math.abs(r)); };
+/* The popup: a slider from today to 365 days out. Only the figures, the chart
+   marker and the deal rows are redrawn as it moves (drawEquityAt). */
+let eqbCurve = [];
 function openEquityBreakdown(){
   if(!canSee('perm:equity')) return;
-  const now = equityTotalsAt(0), later = equityTotalsAt(30);
-  const rows = state.props.map(p => ({p, a:equitySplitAt(p, 0), b:equitySplitAt(p, 30)}));
-  const counted = rows.filter(r => r.a).sort((x, y) => (!!x.p.soldDate - !!y.p.soldDate) || y.a.eq - x.a.eq);
-  const unset = counted.filter(r => r.a.unset), noPrice = rows.filter(r => !r.a);
-  const past = counted.filter(r => r.b.past && !r.b.locked);
-  const noSellCosts = counted.filter(r => !r.p.soldDate && !hasNum(r.p.sellClosing));
-  const names = list => list.map(r => escape(r.p.propertyId || 'Unnamed')).join(', ');
-  const total = counted.reduce((s, r) => s + r.a.eq, 0);
-  const diff = Math.round(later.us) - Math.round(now.us);
-  const hero = (when, t) => `<div class="eqb-hero">
-      <div class="eqb-when">${when}</div>
-      <div class="eqb-big">${eqMoney(t.us)}</div><div class="eqb-cap">we take home</div>
-      <div class="eqb-inv"><b>${eqMoney(t.inv)}</b> to investors</div></div>`;
-  const cell = s => s.unset ? `<span style="color:var(--warn-ink)">No split set</span>`
-    : `<b>${eqMoney(s.us)}</b><small>${eqMoney(s.inv)} to investors</small><small>${s.pct}% ours</small>`;
-  const sub = r => r.p.soldDate ? 'Sold, final'
-    : r.a.locked ? 'Under contract, split locked'
-    : r.a.why || (r.a.unset ? propStatusLabel(r.p) : !r.p.closingDate ? 'No closing date, first tier used'
-    : r.p.closingDate > today() ? 'Closes ' + fmt(r.p.closingDate) : `Day ${r.a.n} since closing`);
-  showModal(`<div class="modal" style="width:min(680px,100%)" role="dialog" aria-label="Net equity breakdown">
+  eqbCurve = Array.from({length:366}, (_, d) => equityTotalsAt(d).us);
+  const hi = Math.max(1, ...eqbCurve), lo = Math.min(0, ...eqbCurve);
+  const y = v => (4 + (hi - v) / (hi - lo) * 80).toFixed(1);
+  // Stepped line: the share holds flat until a deal crosses into its next tier.
+  const line = 'M0 ' + y(eqbCurve[0]) + eqbCurve.slice(1).map((v, i) => `H${i + 1}V${y(v)}`).join('');
+  const noPrice = state.props.filter(p => equityOf(p) === null);
+  const noSell = state.props.filter(p => equityOf(p) !== null && !p.soldDate && !hasNum(p.sellClosing));
+  const names = list => list.map(p => escape(p.propertyId || 'Unnamed')).join(', ');
+  showModal(`<div class="modal" style="width:min(620px,100%);align-self:flex-start;margin-top:3vh" role="dialog" aria-label="Net equity breakdown">
     <div class="modal-header"><div class="modal-title">Net equity breakdown</div>
       <button class="icon-btn" onclick="closeModal()" aria-label="Close"><i class="ti ti-x"></i></button></div>
-    <div class="eqb-heroes">${hero('If all deals close today', now)}${hero(`If all deals close in 30 days (${fmt(addDays(today(), 30))})`, later)}</div>
-    <p class="eqb-note">${diff === 0 ? 'Waiting 30 days does not change our share.'
-      : `Waiting 30 days ${diff < 0 ? 'costs us' : 'adds'} <b>${money(Math.abs(diff))}</b> as deals move into later funding tiers.`} Sold deals are included in both numbers.</p>
-    ${unset.length ? `<p class="eqb-note is-warn"><b>${eqMoney(now.unset)}</b> is not in either number because no investor split is set: ${names(unset)}. Add funding tiers on the property to include it (100% to us if there is no investor).</p>` : ''}
-    <table class="eqb-table"><thead><tr><th>Deal</th><th>Net equity</th><th>We keep today</th><th>We keep in 30 days</th></tr></thead>
-      <tbody>${counted.map(r => `<tr><td><b>${escape(r.p.propertyId || 'Unnamed')}</b><small>${sub(r)}</small></td>
-        <td>${eqMoney(r.a.eq)}</td><td>${cell(r.a)}</td><td>${cell(r.b)}</td></tr>`).join('')}</tbody>
-      <tfoot><tr><td>Total</td><td>${eqMoney(total)}</td><td>${eqMoney(now.us)}</td><td>${eqMoney(later.us)}</td></tr></tfoot></table>
-    <p class="eqb-note">Uses each deal's current sell price. The split is the one in effect the day the buyer signs, so these numbers treat open deals as signing and closing that same day.</p>
-    ${past.length ? `<p class="eqb-note">Past the last funding tier within 30 days, last tier used: ${names(past)}.</p>` : ''}
-    ${noSellCosts.length ? `<p class="eqb-note">Sell closing costs not entered yet, so net may come in lower: ${names(noSellCosts)}.</p>` : ''}
-    ${noPrice.length ? `<p class="eqb-note">Not counted, no sell price yet: ${names(noPrice)}.</p>` : ''}
+    <div id="eqb-head"></div>
+    <svg class="eqb-chart" viewBox="0 0 365 84" preserveAspectRatio="none" aria-hidden="true">
+      <path d="${line}V84H0Z" fill="var(--accent)" opacity=".12"/>
+      <path d="${line}" fill="none" stroke="var(--accent)" stroke-width="2" vector-effect="non-scaling-stroke"/>
+      <line id="eqb-mark" x1="0" x2="0" y1="0" y2="84" stroke="var(--ink)" stroke-width="1.5" vector-effect="non-scaling-stroke"/>
+    </svg>
+    <input class="eqb-range" id="eqb-range" type="range" min="0" max="365" step="1" value="0" aria-label="Days from today until all deals close" oninput="drawEquityAt(+this.value)">
+    <div class="eqb-jumps">${[[0,'Today'],[30,'30 days'],[90,'90 days'],[180,'180 days'],[365,'1 year']].map(([d, l]) =>
+      `<button type="button" data-d="${d}" onclick="document.getElementById('eqb-range').value=${d};drawEquityAt(${d})">${l}</button>`).join('')}</div>
+    <div id="eqb-body"></div>
+    <details class="eqb-more"><summary>How this is counted</summary>
+      <p class="eqb-note">Uses each deal's current sell price, and treats every open deal as signing with a buyer and closing on the chosen day. Sold and under contract deals keep the split they already locked in.</p>
+      <p class="eqb-note">After a deal's last funding tier, that last tier's split is used.</p>
+      ${noSell.length ? `<p class="eqb-note">Sell closing costs not entered yet, so net may come in lower: ${names(noSell)}.</p>` : ''}
+      ${noPrice.length ? `<p class="eqb-note">Not counted, no sell price yet: ${names(noPrice)}.</p>` : ''}
+    </details>
   </div>`);
+  drawEquityAt(0);
+}
+function drawEquityAt(d){
+  const head = document.getElementById('eqb-head'), body = document.getElementById('eqb-body');
+  if(!head || !body) return;
+  const t = equityTotalsAt(d), on = addDays(today(), d), diff = Math.round(t.us) - Math.round(eqbCurve[0]);
+  const mark = document.getElementById('eqb-mark');
+  mark.setAttribute('x1', d); mark.setAttribute('x2', d);
+  document.getElementById('eqb-range').setAttribute('aria-valuetext', `${d} days, we keep ${eqMoney(t.us)}`);
+  document.querySelectorAll('.eqb-jumps button').forEach(b => b.classList.toggle('on', +b.dataset.d === d));
+  head.innerHTML = `<div class="eqb-when">${d ? `If all deals close in ${d} day${d === 1 ? '' : 's'}` : 'If all deals close today'} <span>${fmtLong(on)}</span></div>
+    <div class="eqb-top"><div><div class="eqb-big">${eqMoney(t.us)}</div><div class="eqb-cap">we keep${diff ? `, ${money(Math.abs(diff))} ${diff < 0 ? 'less' : 'more'} than today` : ''}</div></div>
+      <div style="text-align:right"><div class="eqb-inv">${eqMoney(t.inv)}</div><div class="eqb-cap">to investors</div></div></div>`;
+
+  const rows = state.props.map(p => ({p, s:equitySplitAt(p, d)})).filter(r => r.s)
+    .sort((a, b) => (!!a.p.soldDate - !!b.p.soldDate) || b.s.eq - a.s.eq);
+  // By this day the money is due back, or the purchase contract has run out.
+  const isPast = r => !r.p.soldDate && !r.s.locked && r.s.past;
+  const isOut = r => r.p.doubleClose && !r.p.soldDate && r.p.contractEnd && r.p.contractEnd < on;
+  const tag = r => r.p.soldDate ? '<em>sold</em>' : r.s.locked ? '<em>locked</em>'
+    : isOut(r) ? '<em class="warn">contract ended</em>' : isPast(r) ? '<em class="warn">past term</em>' : '';
+  const list = f => rows.filter(f).map(r => escape(r.p.propertyId || 'Unnamed')).join(', ');
+  const past = list(isPast), out = list(isOut), unset = list(r => r.s.unset);
+  let next = d + 1;
+  while(next <= 365 && Math.round(eqbCurve[next]) === Math.round(eqbCurve[d])) next++;
+  const step = next <= 365 ? Math.round(eqbCurve[next]) - Math.round(eqbCurve[d]) : 0;
+  const who = step ? state.props.filter(p => { const a = equitySplitAt(p, d), b = equitySplitAt(p, next); return a && Math.abs(a.us - b.us) >= .5; }) : [];
+  body.innerHTML = `<p class="eqb-note">${step ? `Next change: ${fmtLong(addDays(today(), next))}, we keep <b>${money(Math.abs(step))} ${step < 0 ? 'less' : 'more'}</b> (${who.map(p => escape(p.propertyId || 'Unnamed')).join(', ')}).`
+      : 'No more split changes within the year.'}</p>
+    <table class="eqb-table"><thead><tr><th>Deal</th><th>Net</th><th>Ours</th><th>We keep</th><th>Investors</th></tr></thead>
+      <tbody>${rows.map(r => `<tr><td><div class="eqb-name"><span title="${escape(r.p.propertyId || '')}">${escape(r.p.propertyId || 'Unnamed')}</span>${tag(r)}</div></td>
+        <td>${eqMoney(r.s.eq)}</td>${r.s.unset ? '<td colspan="3" style="color:var(--warn-ink)">No split set</td>'
+        : `<td>${r.s.pct}%</td><td><b>${eqMoney(r.s.us)}</b></td><td>${eqMoney(r.s.inv)}</td>`}</tr>`).join('')}</tbody>
+      <tfoot><tr><td>Total</td><td>${eqMoney(rows.reduce((n, r) => n + r.s.eq, 0))}</td><td></td><td>${eqMoney(t.us)}</td><td>${eqMoney(t.inv)}</td></tr></tfoot></table>
+    ${unset ? `<p class="eqb-note is-warn"><b>${eqMoney(t.unset)}</b> not included, no investor split set: ${unset}. Add funding tiers (100% to us if there is no investor).</p>` : ''}
+    ${past ? `<p class="eqb-note is-warn">Past the end of the funding term by this day, so the investor's money would be due: ${past}.</p>` : ''}
+    ${out ? `<p class="eqb-note is-warn">Purchase contract ends before this day, so this profit needs an extension: ${out}.</p>` : ''}`;
 }
 
 const TAB_ALWAYS = ['settings'];
@@ -9234,13 +9284,11 @@ function renderDashboard(){
       <div class="stat-value" style="${overdue?'color:var(--danger)':''}">${openTasks.length}</div>
       <div class="stat-delta ${overdue?'down':''}">${overdue?overdue+' overdue':'On track'}</div>
     </div>
-    ${canSee('perm:equity') ? `<div class="stat-card is-click" style="flex:1;min-width:200px;max-width:260px" role="button" tabindex="0" title="See the split between us and investors"
+    ${canSee('perm:equity') ? `<div class="stat-card is-click" style="flex:1;min-width:200px;max-width:260px" role="button" tabindex="0"
       onclick="openEquityBreakdown()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openEquityBreakdown()}">
       <div class="stat-label"><i class="ti ti-cash" style="font-size:14px"></i> Net equity produced</div>
       <div class="stat-value stat-value-fit">${money(equityProduced)}</div>
-      <div class="stat-delta up">Across all deals · see split</div>
-      <div class="eqb-tile"><div><span>We keep, today</span><b>${eqMoney(equityTotalsAt(0).us)}</b></div>
-        <div><span>We keep, in 30 days</span><b>${eqMoney(equityTotalsAt(30).us)}</b></div></div>
+      <div class="stat-delta up">Across all deals</div>
     </div>` : ''}
   </div>
 
