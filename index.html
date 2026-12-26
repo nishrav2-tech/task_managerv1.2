@@ -1182,7 +1182,9 @@ tr:has(+ .debt-note-row) td{border-bottom:0}
 .prop-timeline-status .tl-sep{color:var(--ink-3);font-weight:500}
 
 /* ---- net equity breakdown (2026-12-24) ---- */
-.stat-card.is-click{cursor:pointer}
+.stat-card.is-click{cursor:pointer;touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:rgba(46,93,58,.15)}
+/* Touch screens: no hover lift, which can swallow the first tap. */
+@media (hover:none){.stat-card.is-click:hover{transform:none;box-shadow:none}}
 .stat-card.is-click:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .eqb-top{display:flex;justify-content:space-between;align-items:flex-end;gap:8px 16px}
 .eqb-big{font-size:34px;font-weight:700;color:var(--accent);line-height:1.15;white-space:nowrap;font-variant-numeric:tabular-nums}
@@ -1211,6 +1213,7 @@ tr:has(+ .debt-note-row) td{border-bottom:0}
 .eqb-name span{overflow:hidden;text-overflow:ellipsis}
 .eqb-name em{flex:none;font-style:normal;font-size:11px;color:var(--ink-3)}
 .eqb-name em.warn{color:var(--warn-ink)}
+.eqb-table tr.is-out td{color:var(--ink-3)}
 .eqb-table tfoot td{font-weight:700;border-bottom:0}
 .eqb-more summary{font-size:12.5px;color:var(--ink-2);cursor:pointer;margin-bottom:8px}
 @media (max-width:640px){
@@ -6974,32 +6977,38 @@ function soldSplitTotals(list){
    Splits the dashboard's Net equity figure as if every open deal closed
    `ahead` days from now (0 = today). The split is the one in effect on the
    day the BUYER signs, so:
-     sold / under contract   locked at the buyer contract date (or sale date)
+     under contract          locked at the buyer contract date
      everything else         the band the deal will be in on that day
+   Sold deals are left out: this is only about active deals. A deal that has
+   run past its last funding tier (the money is due back) or, on a double
+   close, past the end of its purchase contract has EXPIRED: we make $0.
    Double closes with no tiers have no investor, so we keep all of it. Any
-   other open deal with no tiers is reported apart ("no split set") instead of
-   being counted as take-home. us + investors + unset = Net equity produced. */
+   other deal with no tiers is reported apart ("no split set") instead of
+   being counted as take-home. */
 function equitySplitAt(p, ahead){
   const eq = equityOf(p);
-  if(eq === null) return null;
-  const bands = fundingBands(p);
-  if(!bands.length) return p.doubleClose || p.soldDate
-    ? {eq, us:eq, inv:0, pct:100, why:p.doubleClose ? 'Double close, no investor' : 'No split set'}
-    : {eq, us:0, inv:0, unset:true};
-  const locked = p.underContractDate || p.soldDate || '';
-  const on = locked || addDays(today(), ahead);
-  const n = p.closingDate ? Math.max(0, Math.round((dateMs(on) - dateMs(p.closingDate)) / 86400000)) : 0;
-  const last = bands[bands.length - 1];
+  if(eq === null || p.soldDate) return null;
+  const bands = fundingBands(p), last = bands[bands.length - 1];
+  const day = addDays(today(), ahead);
+  const daysTo = d => p.closingDate ? Math.max(0, Math.round((dateMs(d) - dateMs(p.closingDate)) / 86400000)) : 0;
+  // Signing a buyer locks the split, but the sale still has to close in time.
+  if((last && daysTo(day) > last.to) || (p.doubleClose && p.contractEnd && p.contractEnd < day))
+    return {eq:0, us:0, inv:0, pct:0, expired:true};
+  if(!last) return p.doubleClose ? {eq, us:eq, inv:0, pct:100} : {eq, us:0, inv:0, unset:true};
+  const n = daysTo(p.underContractDate || day);
   const band = bands.find(b => n >= b.from && n <= b.to) || last;
   const pct = band.pctUs != null ? band.pctUs : band.pctFunder != null ? 100 - band.pctFunder : null;
   if(pct == null) return {eq, us:0, inv:0, unset:true};
   const us = eq * pct / 100;
-  return {eq, us, inv:eq - us, pct, n, locked:!!locked, past:n > last.to};
+  return {eq, us, inv:eq - us, pct, locked:!!p.underContractDate};
 }
+// The deals in the popup: active today, so a row never appears or drops out as
+// the slider moves. One that expires along the way stays and shows $0.
+const equityDeals = () => state.props.filter(p => { const s = equitySplitAt(p, 0); return s && !s.expired; });
 function equityTotalsAt(ahead){
-  return state.props.reduce((t, p) => {
+  return equityDeals().reduce((t, p) => {
     const s = equitySplitAt(p, ahead);
-    if(s){ t.us += s.us; t.inv += s.inv; if(s.unset) t.unset += s.eq; }
+    t.us += s.us; t.inv += s.inv; if(s.unset) t.unset += s.eq;
     return t;
   }, {us:0, inv:0, unset:0});
 }
@@ -7014,8 +7023,9 @@ function openEquityBreakdown(){
   const y = v => (4 + (hi - v) / (hi - lo) * 80).toFixed(1);
   // Stepped line: the share holds flat until a deal crosses into its next tier.
   const line = 'M0 ' + y(eqbCurve[0]) + eqbCurve.slice(1).map((v, i) => `H${i + 1}V${y(v)}`).join('');
-  const noPrice = state.props.filter(p => equityOf(p) === null);
-  const noSell = state.props.filter(p => equityOf(p) !== null && !p.soldDate && !hasNum(p.sellClosing));
+  const noPrice = state.props.filter(p => !p.soldDate && equityOf(p) === null);
+  const noSell = equityDeals().filter(p => !hasNum(p.sellClosing));
+  const gone = state.props.filter(p => (equitySplitAt(p, 0) || {}).expired);
   const names = list => list.map(p => escape(p.propertyId || 'Unnamed')).join(', ');
   showModal(`<div class="modal" style="width:min(620px,100%);align-self:flex-start;margin-top:3vh" role="dialog" aria-label="Net equity breakdown">
     <div class="modal-header"><div class="modal-title">Net equity breakdown</div>
@@ -7031,8 +7041,10 @@ function openEquityBreakdown(){
       `<button type="button" data-d="${d}" onclick="document.getElementById('eqb-range').value=${d};drawEquityAt(${d})">${l}</button>`).join('')}</div>
     <div id="eqb-body"></div>
     <details class="eqb-more"><summary>How this is counted</summary>
-      <p class="eqb-note">Uses each deal's current sell price, and treats every open deal as signing with a buyer and closing on the chosen day. Sold and under contract deals keep the split they already locked in.</p>
-      <p class="eqb-note">After a deal's last funding tier, that last tier's split is used.</p>
+      <p class="eqb-note">Uses each deal's current sell price, and treats every open deal as signing with a buyer and closing on the chosen day. An under contract deal keeps the split it already locked in.</p>
+      <p class="eqb-note">A deal expires, and shows $0, once it is past its last funding tier or, on a double close, past the end of the purchase contract.</p>
+      <p class="eqb-note">Sold deals are not included here. The dashboard total still counts them.</p>
+      ${gone.length ? `<p class="eqb-note">Already expired, not shown: ${names(gone)}.</p>` : ''}
       ${noSell.length ? `<p class="eqb-note">Sell closing costs not entered yet, so net may come in lower: ${names(noSell)}.</p>` : ''}
       ${noPrice.length ? `<p class="eqb-note">Not counted, no sell price yet: ${names(noPrice)}.</p>` : ''}
     </details>
@@ -7051,29 +7063,24 @@ function drawEquityAt(d){
     <div class="eqb-top"><div><div class="eqb-big">${eqMoney(t.us)}</div><div class="eqb-cap">we keep${diff ? `, ${money(Math.abs(diff))} ${diff < 0 ? 'less' : 'more'} than today` : ''}</div></div>
       <div style="text-align:right"><div class="eqb-inv">${eqMoney(t.inv)}</div><div class="eqb-cap">to investors</div></div></div>`;
 
-  const rows = state.props.map(p => ({p, s:equitySplitAt(p, d)})).filter(r => r.s)
-    .sort((a, b) => (!!a.p.soldDate - !!b.p.soldDate) || b.s.eq - a.s.eq);
-  // By this day the money is due back, or the purchase contract has run out.
-  const isPast = r => !r.p.soldDate && !r.s.locked && r.s.past;
-  const isOut = r => r.p.doubleClose && !r.p.soldDate && r.p.contractEnd && r.p.contractEnd < on;
-  const tag = r => r.p.soldDate ? '<em>sold</em>' : r.s.locked ? '<em>locked</em>'
-    : isOut(r) ? '<em class="warn">contract ended</em>' : isPast(r) ? '<em class="warn">past term</em>' : '';
+  const rows = equityDeals().map(p => ({p, s:equitySplitAt(p, d)}))
+    .sort((a, b) => equityOf(b.p) - equityOf(a.p));
+  const tag = r => r.s.expired ? '<em class="warn">expired</em>' : r.s.locked ? '<em>locked</em>' : '';
   const list = f => rows.filter(f).map(r => escape(r.p.propertyId || 'Unnamed')).join(', ');
-  const past = list(isPast), out = list(isOut), unset = list(r => r.s.unset);
+  const expired = list(r => r.s.expired), unset = list(r => r.s.unset);
   let next = d + 1;
   while(next <= 365 && Math.round(eqbCurve[next]) === Math.round(eqbCurve[d])) next++;
   const step = next <= 365 ? Math.round(eqbCurve[next]) - Math.round(eqbCurve[d]) : 0;
-  const who = step ? state.props.filter(p => { const a = equitySplitAt(p, d), b = equitySplitAt(p, next); return a && Math.abs(a.us - b.us) >= .5; }) : [];
+  const who = step ? equityDeals().filter(p => { const a = equitySplitAt(p, d), b = equitySplitAt(p, next); return a && Math.abs(a.us - b.us) >= .5; }) : [];
   body.innerHTML = `<p class="eqb-note">${step ? `Next change: ${fmtLong(addDays(today(), next))}, we keep <b>${money(Math.abs(step))} ${step < 0 ? 'less' : 'more'}</b> (${who.map(p => escape(p.propertyId || 'Unnamed')).join(', ')}).`
       : 'No more split changes within the year.'}</p>
     <table class="eqb-table"><thead><tr><th>Deal</th><th>Net</th><th>Ours</th><th>We keep</th><th>Investors</th></tr></thead>
-      <tbody>${rows.map(r => `<tr><td><div class="eqb-name"><span title="${escape(r.p.propertyId || '')}">${escape(r.p.propertyId || 'Unnamed')}</span>${tag(r)}</div></td>
+      <tbody>${rows.map(r => `<tr${r.s.expired ? ' class="is-out"' : ''}><td><div class="eqb-name"><span title="${escape(r.p.propertyId || '')}">${escape(r.p.propertyId || 'Unnamed')}</span>${tag(r)}</div></td>
         <td>${eqMoney(r.s.eq)}</td>${r.s.unset ? '<td colspan="3" style="color:var(--warn-ink)">No split set</td>'
         : `<td>${r.s.pct}%</td><td><b>${eqMoney(r.s.us)}</b></td><td>${eqMoney(r.s.inv)}</td>`}</tr>`).join('')}</tbody>
       <tfoot><tr><td>Total</td><td>${eqMoney(rows.reduce((n, r) => n + r.s.eq, 0))}</td><td></td><td>${eqMoney(t.us)}</td><td>${eqMoney(t.inv)}</td></tr></tfoot></table>
     ${unset ? `<p class="eqb-note is-warn"><b>${eqMoney(t.unset)}</b> not included, no investor split set: ${unset}. Add funding tiers (100% to us if there is no investor).</p>` : ''}
-    ${past ? `<p class="eqb-note is-warn">Past the end of the funding term by this day, so the investor's money would be due: ${past}.</p>` : ''}
-    ${out ? `<p class="eqb-note is-warn">Purchase contract ends before this day, so this profit needs an extension: ${out}.</p>` : ''}`;
+    ${expired ? `<p class="eqb-note is-warn">Expired by this day, so we make $0: ${expired}.</p>` : ''}`;
 }
 
 const TAB_ALWAYS = ['settings'];
@@ -18376,6 +18383,36 @@ window.addEventListener('DOMContentLoaded', ()=>app.init());
 // must not sit behind that guard — a browser without one still has an
 // Activity log to tick.
 window.addEventListener('load', startActivityTicker);
+
+/* ---- Pick up new versions on phones (2026-12-25) --------------------------
+   An app opened from the home screen is resumed, not reloaded, so it kept
+   running whatever code it first started with while only the data refreshed.
+   Remember which deploy was live when this page loaded, and when the app is
+   brought back to the front, reload if there is a newer one. Never while a
+   popup is open or something is typed but not saved. */
+let deployAtLoad = null;
+async function deployStamp(){
+  try{
+    const r = await fetch('./index.html', {method:'HEAD', cache:'no-store'});
+    return r.ok ? (r.headers.get('last-modified') || r.headers.get('etag')) : null;
+  }catch(e){ return null; }
+}
+function safeToReload(){
+  if($('#modal-root').innerHTML || $('#submodal-root').innerHTML) return false;
+  const a = document.activeElement;
+  if(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return false;
+  return ![...document.querySelectorAll('input:not([type=checkbox]):not([type=radio]):not([type=range]),textarea')].some(el => el.value !== el.defaultValue);
+}
+async function reloadIfNewDeploy(){
+  if(document.visibilityState !== 'visible') return;
+  const now = await deployStamp();
+  if(!now) return;
+  if(!deployAtLoad){ deployAtLoad = now; return; }
+  if(now !== deployAtLoad && safeToReload()) location.reload();
+}
+window.addEventListener('load', reloadIfNewDeploy);
+window.addEventListener('pageshow', e => { if(e.persisted) reloadIfNewDeploy(); });
+document.addEventListener('visibilitychange', reloadIfNewDeploy);
 
 if('serviceWorker' in navigator){
   window.addEventListener('load', ()=>{

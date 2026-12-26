@@ -44,8 +44,13 @@ self.addEventListener('fetch', (event) => {
   // Same-origin app shell: try the network first (so new deploys show up
   // immediately), and only fall back to the cached copy if there's no network.
   if (url.origin === self.location.origin) {
+    // Opening the app always checks with the server for a newer page, instead of
+    // trusting the browser's own copy, which can be 10 minutes behind a deploy.
+    const live = event.request.mode === 'navigate'
+      ? fetch(event.request, { cache: 'no-cache' })
+      : fetch(event.request);
     event.respondWith(
-      fetch(event.request).then((res) => {
+      live.then((res) => {
         if (res && res.status === 200) {
           const copy = res.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
