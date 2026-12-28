@@ -4245,7 +4245,7 @@ function mkUi(){
       open: get('mkOpen', []),
       win: get('mkWin', '12'),
       acres: Array.isArray(acres) ? acres.map(([lo, hi]) => [lo, hi == null ? Infinity : hi]) : [],
-      crit: get('mkCrit', {}),
+      crit: mkVelTotal(get('mkCrit', {})),
       filter: {}, sort: {}, customLo: '5', customHi: '20',
       // Search state lives here, not just in the input boxes, so a background
       // repaint (e.g. a refresh finishing a county) can't wipe it (2026-11-28).
@@ -4306,8 +4306,8 @@ function mkReadCrit(){
   const num = id => { const el = document.getElementById(id); const n = el && el.value !== '' ? parseFloat(el.value) : null; return Number.isFinite(n) ? n : null; };
   const c = {};
   MK_CRIT.forEach(([k]) => { ['min', 'max'].forEach(b => { const v = num(`mk-c-${b}${k}`); if(v != null) c[b + k] = v; }); });
-  const per = num('mk-c-velPer');
-  if(per > 0){ c.velPer = per; c.velN = Math.min(200, Math.max(1, Math.round(num('mk-c-velN') || 1))); }
+  const total = num('mk-c-velMo');
+  if(total > 0){ c.velMo = total; c.velN = Math.min(200, Math.max(1, Math.round(num('mk-c-velN') || 1))); }
   return c;
 }
 // Repaints the auto-filled boxes, the note and the match count while typing.
@@ -4382,7 +4382,7 @@ const MK_CRIT = [
   ['Ppa', 'ppa', () => '$/ac, 5–10 ac', '$'],
   ['Dom', 'dom', () => 'Median days on mkt', 'days'],
 ];
-/* Market velocity (2026-12-28): "sell velN units at velPer months each" for
+/* Market velocity (2026-12-28): "sell all velN units within velMo months" for
    the acreage and absorption window on screen. Each county is checked on its
    own numbers, not on one absorption cutoff, because the absorption a county
    needs falls as its sales rise:
@@ -4390,30 +4390,31 @@ const MK_CRIT = [
      F = the county's fresh share, or 78% (typical) until it's refreshed
      H = 1 + 1/2 + ... + 1/N    each remaining unit sells slower
      months to sell all N = (A x F x H + N) / (S / W)
-     passes when that is at or under N x velPer
+     passes when that is at or under velMo
    Competition is held flat here; Expected time to sell also uses the trend.
    Sold and Absorption minimums left blank fill in on their own (mkVelAuto)
    with the lowest value among the counties that pass. A typed one is a hard
    limit on top, and the blank one follows it. */
 const MK_FRESH_TYPICAL = 0.78;
-const mkVelOn = c => !!c && c.velPer > 0 && c.velN >= 1;
+const mkVelOn = c => !!c && c.velMo > 0 && c.velN >= 1;
+// Targets saved as months per unit (velPer, the first version) become a total.
+const mkVelTotal = c => { const {velPer, ...rest} = c || {}; return velPer > 0 && !rest.velMo ? {...rest, velMo: Math.round(rest.velN * velPer * 10) / 10} : rest; };
 function mkVelMonths(m, N){
   if(!m || m.active == null || !(m.sold > 0)) return null;
   let H = 0;
   for(let k = 1; k <= N; k++) H += 1 / k;
   return (m.active * (m.fresh ?? MK_FRESH_TYPICAL) * H + N) / (m.sold / +mkUi().win);
 }
-const mkVelChip = c => `${c.velN} unit${c.velN === 1 ? '' : 's'} at ${c.velPer} mo each`;
+const mkVelChip = c => `${c.velN} unit${c.velN === 1 ? '' : 's'} sold in ${c.velMo} mo`;
 function mkVelNote(c){
-  if(!mkVelOn(c)) return 'How fast should added units sell?';
+  if(!mkVelOn(c)) return 'How fast should the whole project sell?';
   const acres = mkUi().acres.length ? mkUi().acres.map(mkRangeLabel).join(', ') : 'all acreages';
-  const mo = Math.round(c.velN * c.velPer * 10) / 10;
-  return `${c.velN === 1 ? 'Sold' : `All ${c.velN} sold`} in ${mo} month${mo === 1 ? '' : 's'}, ${acres}`;
+  return `${c.velN === 1 ? 'Sold' : `All ${c.velN} sold`} in ${c.velMo} month${c.velMo === 1 ? '' : 's'}, ${acres}`;
 }
 const mkCritOn = c => !!c && (mkVelOn(c) || MK_CRIT.some(([k]) => c['min' + k] != null || c['max' + k] != null));
 function mkMeets(m, c = mkUi().crit){
   if(!mkCritOn(c)) return null;
-  if(mkVelOn(c)){ const mo = mkVelMonths(m, c.velN); if(mo == null || mo > c.velN * c.velPer + 1e-9) return false; }
+  if(mkVelOn(c)){ const mo = mkVelMonths(m, c.velN); if(mo == null || mo > c.velMo + 1e-9) return false; }
   for(const [k, f] of MK_CRIT){
     const lo = c['min' + k], hi = c['max' + k], v = m[f];
     if(lo == null && hi == null) continue;
@@ -4702,8 +4703,8 @@ function renderMkControls(){
         <div class="mk-vel" title="Every county is checked on its own sales and listings. Leave Sold and Absorption blank to fill them in from this, or type your own as a hard limit.">
           <b>Market velocity</b>
           <div class="mk-vel-row">
-            <input class="form-input" id="mk-c-velN" type="number" min="1" max="200" step="1" value="${c.velN ?? 5}" aria-label="Units added" oninput="mkCritLive()" onkeydown="mkCritKey(event)"><span>units, at</span>
-            <input class="form-input" id="mk-c-velPer" type="number" min="0.1" step="0.1" value="${c.velPer ?? ''}" placeholder="Any" aria-label="Months per unit sold" oninput="mkCritLive()" onkeydown="mkCritKey(event)"><span>months per unit sold</span>
+            <input class="form-input" id="mk-c-velN" type="number" min="1" max="200" step="1" value="${c.velN ?? 5}" aria-label="Units added" oninput="mkCritLive()" onkeydown="mkCritKey(event)"><span>units sold in</span>
+            <input class="form-input" id="mk-c-velMo" type="number" min="0.5" step="0.5" value="${c.velMo ?? ''}" placeholder="Any" aria-label="Total months to sell them all" oninput="mkCritLive()" onkeydown="mkCritKey(event)"><span>months total</span>
           </div>
           <small id="mk-vel-note">${mkVelNote(c)}</small>
         </div>
@@ -4908,7 +4909,7 @@ function renderMkCounties(fp, tracked){
       <td>${yn(c, 'subdivide')}</td>
       <td class="num">${mkNum(m.sold)}</td>
       <td class="num">${mkNum(m.active)}</td>
-      <td class="num"><div class="mk-abs"><span>${mkFmtAbs(m.abs)}</span>${barW ? `<i style="width:${barW.toFixed(0)}%"></i>` : ''}</div>${velMo != null ? `<div class="debt-sub" title="Market velocity: ${velN} units would take about ${mkMo(velMo)} months here">${mkMo(velMo / velN)} mo/unit</div>` : ''}</td>
+      <td class="num"><div class="mk-abs"><span>${mkFmtAbs(m.abs)}</span>${barW ? `<i style="width:${barW.toFixed(0)}%"></i>` : ''}</div>${velMo != null ? `<div class="debt-sub" title="Market velocity: about ${mkMo(velMo)} months to sell ${velN} units here">${velN} in ${mkMo(velMo)} mo</div>` : ''}</td>
       <td class="num">${mkFmtPpa510(r)}</td>
       <td class="num">${mkFmtDom(r)}</td>
       <td class="mk-spark-cell" onclick="toggleMkCounty('${c.fips}')" title="Median $/acre by lot size, smallest to largest. Open the county for figures.">${renderMkPpaSpark(r)}</td>
