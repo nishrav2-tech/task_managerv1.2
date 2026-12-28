@@ -208,6 +208,15 @@ input,select,textarea{font:inherit;color:inherit}
 /* No up/down spinner arrows on any number box (2026-11-28). */
 input[type=number]::-webkit-outer-spin-button,input[type=number]::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
 input[type=number]{-moz-appearance:textfield;appearance:textfield}
+.mk-crit-pop .mk-crit{flex-direction:column;align-items:stretch;flex-wrap:nowrap}
+.mk-vel{border:1px solid var(--border);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:7px;background:var(--surface-2,#f7f5ef)}
+.mk-vel b{font-size:13px}
+.mk-vel small{font-size:12px;color:var(--ink-3)}
+.mk-vel-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px}
+.mk-crit .mk-vel-row .form-input{width:64px}
+.mk-crit .mk-in.auto .form-input{border-color:var(--accent);background:var(--accent-soft);padding-right:56px}
+.mk-in.auto .form-input::placeholder{color:var(--accent);opacity:1;font-weight:600}
+.mk-in.auto>span{color:var(--accent)}
 .mk-crit-actions{grid-column:2 / span 3;display:flex;align-items:center;gap:8px;margin-top:6px;white-space:nowrap}
 .mk-crit-actions .btn{white-space:nowrap;flex:none}
 .mk-crit-pop .mk-crit-actions{grid-column:1 / -1;justify-content:flex-end;margin-top:10px;padding-top:10px;border-top:1px solid var(--border)}
@@ -4293,11 +4302,31 @@ function setMkCrit(k, v){
 function clearMkCrit(){ const ui = mkUi(); ui.crit = {}; ui.filter = {}; mkSave('mkCrit', {}); app.render(); }
 // Reads all three boxes at once and filters every state to the counties that
 // match. (Per-state chips can still switch back to All.)
+function mkReadCrit(){
+  const num = id => { const el = document.getElementById(id); const n = el && el.value !== '' ? parseFloat(el.value) : null; return Number.isFinite(n) ? n : null; };
+  const c = {};
+  MK_CRIT.forEach(([k]) => { ['min', 'max'].forEach(b => { const v = num(`mk-c-${b}${k}`); if(v != null) c[b + k] = v; }); });
+  const per = num('mk-c-velPer');
+  if(per > 0){ c.velPer = per; c.velN = Math.min(200, Math.max(1, Math.round(num('mk-c-velN') || 1))); }
+  return c;
+}
+// Repaints the auto-filled boxes, the note and the match count while typing.
+function mkCritLive(){
+  const c = mkReadCrit(), hits = mkCritHits(c), auto = mkVelAuto(c, hits);
+  ['Sold', 'Abs'].forEach(k => {
+    const el = document.getElementById('mk-c-min' + k), tag = document.getElementById('mk-t-min' + k);
+    if(!el) return;
+    el.placeholder = auto ? auto[k] : 'Any';
+    el.parentElement.classList.toggle('auto', !!auto && el.value === '');
+    if(tag) tag.textContent = (k === 'Abs' ? '%' : '') + (auto && el.value === '' ? ' auto' : '');
+  });
+  const note = document.getElementById('mk-vel-note'), n = document.getElementById('mk-crit-live');
+  if(note) note.textContent = mkVelNote(c);
+  if(n) n.textContent = mkCritOn(c) ? `${hits.length} counties match` : '';
+}
 function applyMkCrit(){
   const ui = mkUi();
-  const num = id => { const el = document.getElementById(id); const n = el && el.value !== '' ? parseFloat(el.value) : null; return Number.isFinite(n) ? n : null; };
-  ui.crit = {};
-  MK_CRIT.forEach(([k]) => { ['min', 'max'].forEach(b => { const v = num(`mk-c-${b}${k}`); if(v != null) ui.crit[b + k] = v; }); });
+  ui.crit = mkReadCrit();
   ui.critOpen = false;
   mkSave('mkCrit', ui.crit);
   const on = mkCritOn(ui.crit);
@@ -4340,6 +4369,7 @@ function mkMetrics(r, mask){
     abs: sold != null && active ? sold / active * 100 : (sold > 0 && active === 0 ? Infinity : null),
     ppa: r && r.ppa_5_10 != null ? r.ppa_5_10 : null,
     dom: r && r.dom_days != null ? r.dom_days : null,
+    fresh: r && r.fresh_share > 0 ? Math.min(1, r.fresh_share) : null,
   };
 }
 // Target criteria (2026-11-28): a min and a max for every stat in the table.
@@ -4352,10 +4382,38 @@ const MK_CRIT = [
   ['Ppa', 'ppa', () => '$/ac, 5–10 ac', '$'],
   ['Dom', 'dom', () => 'Median days on mkt', 'days'],
 ];
-const mkCritOn = c => !!c && MK_CRIT.some(([k]) => c['min' + k] != null || c['max' + k] != null);
-function mkMeets(m){
-  const c = mkUi().crit;
+/* Market velocity (2026-12-28): "sell velN units at velPer months each" for
+   the acreage and absorption window on screen. Each county is checked on its
+   own numbers, not on one absorption cutoff, because the absorption a county
+   needs falls as its sales rise:
+     A = for sale, S = sold in the window of W months, N = units added
+     F = the county's fresh share, or 78% (typical) until it's refreshed
+     H = 1 + 1/2 + ... + 1/N    each remaining unit sells slower
+     months to sell all N = (A x F x H + N) / (S / W)
+     passes when that is at or under N x velPer
+   Competition is held flat here; Expected time to sell also uses the trend.
+   Sold and Absorption minimums left blank fill in on their own (mkVelAuto)
+   with the lowest value among the counties that pass. A typed one is a hard
+   limit on top, and the blank one follows it. */
+const MK_FRESH_TYPICAL = 0.78;
+const mkVelOn = c => !!c && c.velPer > 0 && c.velN >= 1;
+function mkVelMonths(m, N){
+  if(!m || m.active == null || !(m.sold > 0)) return null;
+  let H = 0;
+  for(let k = 1; k <= N; k++) H += 1 / k;
+  return (m.active * (m.fresh ?? MK_FRESH_TYPICAL) * H + N) / (m.sold / +mkUi().win);
+}
+const mkVelChip = c => `${c.velN} unit${c.velN === 1 ? '' : 's'} at ${c.velPer} mo each`;
+function mkVelNote(c){
+  if(!mkVelOn(c)) return 'How fast should added units sell?';
+  const acres = mkUi().acres.length ? mkUi().acres.map(mkRangeLabel).join(', ') : 'all acreages';
+  const mo = Math.round(c.velN * c.velPer * 10) / 10;
+  return `${c.velN === 1 ? 'Sold' : `All ${c.velN} sold`} in ${mo} month${mo === 1 ? '' : 's'}, ${acres}`;
+}
+const mkCritOn = c => !!c && (mkVelOn(c) || MK_CRIT.some(([k]) => c['min' + k] != null || c['max' + k] != null));
+function mkMeets(m, c = mkUi().crit){
   if(!mkCritOn(c)) return null;
+  if(mkVelOn(c)){ const mo = mkVelMonths(m, c.velN); if(mo == null || mo > c.velN * c.velPer + 1e-9) return false; }
   for(const [k, f] of MK_CRIT){
     const lo = c['min' + k], hi = c['max' + k], v = m[f];
     if(lo == null && hi == null) continue;
@@ -4608,6 +4666,7 @@ function renderMkControls(){
   const winBtns = MK_WINDOWS.map(([k, l]) => `<button class="seg-btn ${ui.win===k?'active':''}" onclick="setMkWin('${k}')">${l}</button>`).join('');
   const c = ui.crit || {};
   const critOn = mkCritOn(c);
+  const hits = mkCritHits(c), velAuto = mkVelAuto(c, hits);
   const noBins = mask && Object.values(MK.counties).some(r => r.sold_12m != null && !r.bins);
   return `<div class="card mk-controls">
     <div class="mk-ctl-row">
@@ -4625,30 +4684,43 @@ function renderMkControls(){
         ${(() => {
           const on = MK_CRIT.filter(([k]) => c['min' + k] != null || c['max' + k] != null);
           const fmt = (unit, v) => unit === '$' ? '$' + Number(v).toLocaleString() : Number(v).toLocaleString() + (unit === '%' ? '%' : unit ? ' ' + unit : '');
-          const chips = on.map(([k, f, label, unit]) => {
+          const nOn = on.length + (mkVelOn(c) ? 1 : 0);
+          const chips = (mkVelOn(c) ? `<span class="mk-crit-chip" title="${mkVelNote(c)}">${mkVelChip(c)}</span>` : '') + on.map(([k, f, label, unit]) => {
             const lo = c['min' + k], hi = c['max' + k];
             const rng = lo != null && hi != null ? `${fmt(unit, lo)}–${fmt(unit, hi)}` : lo != null ? `≥ ${fmt(unit, lo)}` : `≤ ${fmt(unit, hi)}`;
             return `<span class="mk-crit-chip">${label(ui.win)} ${rng}</span>`;
           }).join('');
           return `<button type="button" class="btn btn-sm mk-crit-btn ${ui.critOpen ? 'open' : ''}" onclick="toggleMkCrit()" aria-expanded="${!!ui.critOpen}" aria-haspopup="dialog">
-              <i class="ti ti-adjustments-horizontal"></i> ${on.length ? `Edit criteria <span class="seg-count">${on.length}</span>` : 'Set criteria'} <i class="ti ti-chevron-down mk-crit-caret"></i></button>
-            ${on.length ? `${chips}<span class="mk-crit-count">${mkCritMatches()} counties match</span><button type="button" class="mk-crit-clear" onclick="clearMkCrit()">Clear</button>`
-              : `<span class="debt-muted mk-crit-hint">Filter counties by sold, for sale, absorption, $/ac and days on market</span>`}`;
+              <i class="ti ti-adjustments-horizontal"></i> ${nOn ? `Edit criteria <span class="seg-count">${nOn}</span>` : 'Set criteria'} <i class="ti ti-chevron-down mk-crit-caret"></i></button>
+            ${nOn ? `${chips}<span class="mk-crit-count">${hits.length} counties match</span><button type="button" class="mk-crit-clear" onclick="clearMkCrit()">Clear</button>`
+              : `<span class="debt-muted mk-crit-hint">Filter counties by market velocity, sold, for sale, absorption, $/ac and days on market</span>`}`;
         })()}
         ${ui.critOpen ? `<div class="mk-crit-pop" role="dialog" aria-label="Target criteria">
           <div class="mk-crit-pop-head"><b>Target criteria</b>
             <button type="button" class="mk-crit-x" onclick="toggleMkCrit()" aria-label="Close" title="Close (Esc)"><i class="ti ti-x"></i></button></div>
           <div class="mk-crit">
+        <div class="mk-vel" title="Every county is checked on its own sales and listings. Leave Sold and Absorption blank to fill them in from this, or type your own as a hard limit.">
+          <b>Market velocity</b>
+          <div class="mk-vel-row">
+            <input class="form-input" id="mk-c-velN" type="number" min="1" max="200" step="1" value="${c.velN ?? 5}" aria-label="Units added" oninput="mkCritLive()" onkeydown="mkCritKey(event)"><span>units, at</span>
+            <input class="form-input" id="mk-c-velPer" type="number" min="0.1" step="0.1" value="${c.velPer ?? ''}" placeholder="Any" aria-label="Months per unit sold" oninput="mkCritLive()" onkeydown="mkCritKey(event)"><span>months per unit sold</span>
+          </div>
+          <small id="mk-vel-note">${mkVelNote(c)}</small>
+        </div>
         <div class="mk-crit-grid">
           <span></span><span class="mk-crit-h">Min</span><span></span><span class="mk-crit-h">Max</span>
           ${MK_CRIT.map(([k, f, label, unit]) => {
-            const box = b => `<label class="mk-in ${unit === '$' ? 'pre' : unit ? 'post' : ''}">${unit === '$' ? '<span>$</span>' : ''}<input class="form-input" id="mk-c-${b}${k}" type="number" step="${k === 'Ppa' ? 500 : 1}" min="0" value="${c[b + k] ?? ''}" placeholder="Any" aria-label="${label(ui.win)} ${b}imum" onkeydown="mkCritKey(event)">${unit && unit !== '$' ? `<span>${unit}</span>` : ''}</label>`;
+            const box = b => {
+              const fills = b === 'min' && (k === 'Sold' || k === 'Abs');            // can auto-fill from Market velocity
+              const auto = fills && velAuto && c[b + k] == null;
+              return `<label class="mk-in ${unit === '$' ? 'pre' : unit || fills ? 'post' : ''} ${auto ? 'auto' : ''}">${unit === '$' ? '<span>$</span>' : ''}<input class="form-input" id="mk-c-${b}${k}" type="number" step="${k === 'Ppa' ? 500 : 1}" min="0" value="${c[b + k] ?? ''}" placeholder="${auto ? velAuto[k] : 'Any'}" aria-label="${label(ui.win)} ${b}imum" oninput="mkCritLive()" onkeydown="mkCritKey(event)">${fills ? `<span id="mk-t-min${k}">${unit}${auto ? ' auto' : ''}</span>` : unit && unit !== '$' ? `<span>${unit}</span>` : ''}</label>`;
+            };
             return `<span class="mk-crit-name">${label(ui.win)}</span>${box('min')}<span class="mk-crit-to">–</span>${box('max')}`;
           }).join('')}
           <span></span>
           <div class="mk-crit-actions">
             <button class="btn btn-sm btn-primary" onclick="applyMkCrit()"><i class="ti ti-search"></i> Find counties</button>
-            ${critOn ? `<button class="btn btn-sm" onclick="clearMkCrit()">Clear</button><span class="mk-crit-count">${mkCritMatches()} counties match</span>` : ''}
+            ${critOn ? `<button class="btn btn-sm" onclick="clearMkCrit()">Clear</button>` : ''}<span class="mk-crit-count" id="mk-crit-live">${critOn ? `${hits.length} counties match` : ''}</span>
           </div>
         </div>
           </div>
@@ -4674,10 +4746,18 @@ document.addEventListener('mousedown', e => {
 });
 document.addEventListener('keydown', e => { if(e.key === 'Escape' && state.mk && state.mk.critOpen) toggleMkCrit(false); });
 
-function mkCritMatches(){
-  const mask = mkBinMask();
-  return (MK.states || []).map(s => s.state_fp).filter(fp => MK_STATE_BY[fp])
-    .reduce((n, fp) => n + mkCounties(fp).filter(c => mkMeets(mkMetrics(MK.counties[c.fips] || null, mask))).length, 0);
+// Metrics of every county in our states that meets the criteria c.
+function mkCritHits(c = mkUi().crit){
+  if(!mkCritOn(c)) return [];
+  const mask = mkBinMask(), ours = new Set((MK.states || []).map(s => s.state_fp).filter(fp => MK_STATE_BY[fp]));
+  return Object.values(MK.counties).filter(r => ours.has(r.state_fp || r.fips.slice(0, 2))).map(r => mkMetrics(r, mask)).filter(m => mkMeets(m, c));
+}
+// What the blank Sold and Absorption minimums fill in with while Market
+// velocity is on: the lowest of each among the counties that pass.
+function mkVelAuto(c, hits){
+  if(!mkVelOn(c)) return null;
+  const low = f => { const v = hits.map(m => m[f]).filter(Number.isFinite); return v.length ? String(Math.floor(Math.min(...v))) : 'None'; };
+  return {Sold: low('sold'), Abs: low('abs')};
 }
 // Acreage as a dropdown of checkboxes: presets plus any custom ranges, all
 // combinable. Its open state lives in ui.acOpen so a repaint doesn't shut it.
@@ -4818,6 +4898,7 @@ function renderMkCounties(fp, tracked){
     // Bar scale: a 25%-a-month pace fills it, whatever the window.
     const full = 25 * +ui.win;
     const barW = m.abs == null ? 0 : Math.min(100, (m.abs === Infinity ? full : m.abs) / full * 100);
+    const velN = mkVelOn(ui.crit) ? ui.crit.velN : 0, velMo = velN ? mkVelMonths(m, velN) : null;
     const open = !!ui.exp && ui.exp.includes(c.fips);
     return pre + `<tr class="${mkMarketing(r)?'mk-on':''} ${open?'mk-open':''}" data-name="${escape(c.name.toLowerCase())}" data-fips="${c.fips}">
       <td class="mk-county"><button type="button" class="mk-cname" onclick="toggleMkCounty('${c.fips}')" aria-expanded="${open}">
@@ -4827,7 +4908,7 @@ function renderMkCounties(fp, tracked){
       <td>${yn(c, 'subdivide')}</td>
       <td class="num">${mkNum(m.sold)}</td>
       <td class="num">${mkNum(m.active)}</td>
-      <td class="num"><div class="mk-abs"><span>${mkFmtAbs(m.abs)}</span>${barW ? `<i style="width:${barW.toFixed(0)}%"></i>` : ''}</div></td>
+      <td class="num"><div class="mk-abs"><span>${mkFmtAbs(m.abs)}</span>${barW ? `<i style="width:${barW.toFixed(0)}%"></i>` : ''}</div>${velMo != null ? `<div class="debt-sub" title="Market velocity: ${velN} units would take about ${mkMo(velMo)} months here">${mkMo(velMo / velN)} mo/unit</div>` : ''}</td>
       <td class="num">${mkFmtPpa510(r)}</td>
       <td class="num">${mkFmtDom(r)}</td>
       <td class="mk-spark-cell" onclick="toggleMkCounty('${c.fips}')" title="Median $/acre by lot size, smallest to largest. Open the county for figures.">${renderMkPpaSpark(r)}</td>
